@@ -700,7 +700,7 @@ const Sim=(()=>{
     const a=rng.double()*TURN;
     return {id:0,x:o.x,y:o.y,z:o.z,px:o.x,py:o.y,pz:o.z,
       vx:(o.cx?0:-Math.sin(a)*KICK)+(o.mx||0), vy:(o.cy?0:HOP)+(o.my||0), vz:(o.cz?0:-Math.cos(a)*KICK)+(o.mz||0),
-      fuse:o.fuse,born:0,cell:NaN,slot:0,power:o.power??4,grav:o.grav!==false,ground:false,stuck:false,gone:false,speed:0,path:null,src:o.id,up:o.cy?0:HOP};
+      fuse:o.fuse,born:0,cell:NaN,slot:0,power:o.power??4,grav:o.grav!==false,ground:false,stuck:false,gone:false,speed:0,path:null,src:o.id,up:o.cy?0:HOP,halt:false};
   }
   const same=(a,b)=>Math.abs(b-a)<f32(1e-5),SLOW=f32(.05),BOUNCY=f32(.8);
   function tickTnt(t,w,explode){
@@ -752,7 +752,7 @@ const Sim=(()=>{
         case 'freeze': T.freeze=true;break;
         case 'push':{
           if(T.dry)break;                             // the preview shows how TNT starts
-          for(const t of b.who==='all'?T.act:mine.last)if(!t.gone){t.vx+=b.mx(env);t.vy+=b.my(env);t.vz+=b.mz(env)}
+          for(const t of b.who==='all'?T.act:mine.last)if(!t.gone){t.vx+=b.mx(env);t.vy+=b.my(env);t.vz+=b.mz(env);t.halt=false}
           break}
         case 'stop': if(!T.dry)for(const t of b.who==='all'?T.act:mine.last)t.vx=t.vy=t.vz=0;break;
         case 'box': if(T.dry&&!b.on&&!T.early)break;  // the preview keeps blocks that are removed later
@@ -767,6 +767,7 @@ const Sim=(()=>{
               o.x+=round(c)*r;o.z+=round(s)*r;o.mx+=round(c)*out;o.mz+=round(s)*out;
             }else if(b.type==='stack'){o.y+=q*b.gap(env);o.fuse=Math.max(1,o.fuse+q*b.step(env))}
             const t=T.add(o);if(!t)break;
+            t.halt=T.halt&&!o.mx&&!o.my&&!o.mz;           // TNT that was given a motion keeps it
             T.act.push(t);mine.last.push(t);
           }
         }
@@ -788,7 +789,7 @@ const Sim=(()=>{
   function shove(all,cx,cy,cz,reach,w){
     const far=reach*reach*1.000001;
     for(let i=0,n=all.length;i<n;i++){
-      const t=all[i];if(t.gone)continue;
+      const t=all[i];if(t.gone||t.halt)continue;                       // still arriving: a blast can not push it yet
       const dx=t.x-cx,dy=t.y-cy,dz=t.z-cz,sq=dx*dx+dy*dy+dz*dz;
       if(sq>far)continue;
       const len=Math.sqrt(sq),d=len/reach;
@@ -800,10 +801,11 @@ const Sim=(()=>{
   }
 
   class Test{
-    /* world: {ground,top} - breaks: do blasts break blocks - loaded: how many chunks around 0,0 are loaded, 0 = all
+    /* halt: spawned TNT moves for 1 tick and then loses its speed, like a payload that arrives from an orbital strike cannon
+       world: {ground,top} - breaks: do blasts break blocks - loaded: how many chunks around 0,0 are loaded, 0 = all
        exact: use the random numbers in the same order as the game, to compare with it */
-    constructor(scripts,{seed,world,breaks=true,loaded=0,dry=false,exact=false}={}){
-      Object.assign(this,{dry,breaks,loaded,exact,rng:new Random(seed),time:0,next:0,busy:false,tnt:[],act:[],fresh:[],blasts:[],targets:[],steps:0,fastest:0,highest:-Infinity,broken:0,deepest:Infinity,lit:0,
+    constructor(scripts,{seed,world,breaks=true,loaded=0,halt=false,dry=false,exact=false}={}){
+      Object.assign(this,{dry,breaks,halt,loaded,exact,rng:new Random(seed),time:0,next:0,busy:false,tnt:[],act:[],fresh:[],blasts:[],targets:[],steps:0,fastest:0,highest:-Infinity,broken:0,deepest:Infinity,lit:0,
         full:false,boxFull:false,tooBig:false,freeze:false,early:true,world:world instanceof World?world:new World(world)});
       this.world.log=dry?null:[];this.world.rng=this.rng;
       this.threads=scripts.map(s=>{const mine={last:[]};return{g:play(s,{},this,mine),wait:null,over:false}});
@@ -844,7 +846,8 @@ const Sim=(()=>{
       while(this.next<all.length){
         const t=all[this.next++];
         if(this.asleep(t)){t.px=t.x;t.py=t.y;t.pz=t.z;t.speed=0;if(t.path)t.path.push(t.x,t.y,t.z);continue}
-        tickTnt(t,this.world,boom);if(this.cells&&!t.gone)this.cells.move(t);
+        tickTnt(t,this.world,boom);if(t.halt){t.halt=false;t.vx=t.vy=t.vz=0}
+        if(this.cells&&!t.gone)this.cells.move(t);
         if(t.speed>this.fastest)this.fastest=t.speed;
         if(t.y>this.highest)this.highest=t.y;
         if(t.path)t.path.push(t.x,t.y,t.z);
@@ -1014,7 +1017,7 @@ const still=matchMedia('(prefers-reduced-motion:reduce)');
 
 /* ---- settings, kept in this browser ---- */
 const OPT0={theme:'dark',world:'night',size:'normal',follow:false,numbers:true,paths:false,marks:true,smoke:true,grid:true,turn:1,style:'orbit',fov:50,fly:1,arrows:false,list:false,tips:false,split:54,tall:52,part:30,
-  ground:'grass',top:0,breaks:true,loaded:0};
+  ground:'grass',top:0,breaks:true,loaded:0,halt:true};
 const opt={...OPT0};
 try{const o=JSON.parse(localStorage.getItem('tnt-tester-settings'));for(const k in OPT0)if(o&&typeof o[k]===typeof OPT0[k]&&(typeof o[k]!=='number'||Number.isFinite(o[k])))opt[k]=o[k]}catch(e){}
 if(!Sim.GROUNDS[opt.ground])opt.ground='grass';opt.top=Math.round(Math.min(300,Math.max(-64,opt.top)));opt.loaded=Math.round(Math.min(16,Math.max(0,opt.loaded)));
@@ -1616,11 +1619,21 @@ function paint(n){
 const PAD=18,near3=new Uint8Array(PAD**3),QUAD=new ArrayBuffer(12*4*12300),q16=new Uint16Array(QUAD),q8=new Uint8Array(QUAD);
 const at3=(x,y,z)=>near3[((y+1)*PAD+z+1)*PAD+x+1];
 /* each side: the way it faces, then the two directions along it (right, up as you look at it) */
-const SIDES=[[0,1,0, 1,0,0, 0,0,-1],[0,-1,0, 1,0,0, 0,0,1],[0,0,-1, -1,0,0, 0,1,0],[0,0,1, 1,0,0, 0,1,0],[1,0,0, 0,0,-1, 0,1,0],[-1,0,0, 0,0,1, 0,1,0]],SHADE=[1,.5,.8,.8,.6,.6],DIM=[.42,.62,.81,1];
+const SIDES=[[0,1,0, 1,0,0, 0,0,-1],[0,-1,0, 1,0,0, 0,0,1],[0,0,-1, -1,0,0, 0,1,0],[0,0,1, 1,0,0, 0,1,0],[1,0,0, 0,0,-1, 0,1,0],[-1,0,0, 0,0,1, 0,1,0]],SHADE=[1,.5,.8,.8,.6,.6],SIDE=SIDES.map(S=>{const r=S.slice(3,6),u=S.slice(6,9);return{r,u,ri:r.findIndex(v=>v),ui:u.findIndex(v=>v),far:[0,1,2].map(i=>S[i]>0||r[i]<0||u[i]<0)}}),DIM=[.42,.62,.81,1];
 function meshPiece(w,sx,sy,sz){
-  const ox=sx*16,oy=sy*16,oz=sz*16;let any=false;
-  for(let y=-1,i=0;y<17;y++)for(let z=-1;z<17;z++)for(let x=-1;x<17;x++){const v=w.get(ox+x,oy+y,oz+z);near3[i++]=v;if(v)any=true}
-  if(!any)return null;
+  /* the piece and the edges of its 26 neighbours */
+  let any=false,open=false,i=0;
+  for(let y=-1;y<17;y++){
+    const dy=y<0?-1:y>15?1:0,wild=w.natural(sy*16+y);
+    for(let z=-1;z<17;z++){
+      const dz=z<0?-1:z>15?1:0,at=(y&15)<<8|(z&15)<<4,L=w.piece(sx-1,sy+dy,sz+dz),M=w.piece(sx,sy+dy,sz+dz),N=w.piece(sx+1,sy+dy,sz+dz);
+      let v=near3[i++]=L?L[at|15]:wild;if(v)any=true;if(SEE[v])open=true;
+      if(M)for(let x=0;x<16;x++){v=near3[i++]=M[at|x];if(v)any=true;if(SEE[v])open=true}
+      else{near3.fill(wild,i,i+16);i+=16;if(wild)any=true;if(SEE[wild])open=true}
+      v=near3[i++]=N?N[at]:wild;if(v)any=true;if(SEE[v])open=true;
+    }
+  }
+  if(!any||!open)return null;                    // only air, or solid all around: nothing to see
   let n=0;const late=[];
   /* one flat side: corner, two edges (in sixteenths of a block), picture, brightness of its 4 corners */
   const quad=(x,y,z,rx,ry,rz,ux,uy,uz,u0,v0,u1,v1,pic,l0,l1,l2,l3,side)=>{
@@ -1633,20 +1646,22 @@ function meshPiece(w,sx,sy,sz){
     for(let s=0;s<6;s++){
       const S=SIDES[s],dx=S[0],dy=S[1],dz=S[2],k=at3(x+dx,y+dy,z+dz),ax=dy?1:dz?2:0,edge=dx+dy+dz>0?hi[ax]===16:lo[ax]===0;
       if(edge&&(SEE[k]===0||see&&k===id))continue;
-      const r=S.slice(3,6),u=S.slice(6,9),size=i=>hi[i]-lo[i],corner=[0,1,2].map(i=>((S[i]>0||r[i]<0||u[i]<0)?hi[i]:lo[i]));
+      const {r,u,ri,ui,far}=SIDE[s],size=i=>hi[i]-lo[i],c0=far[0]?hi[0]:lo[0],c1=far[1]?hi[1]:lo[1],c2=far[2]?hi[2]:lo[2];
       let L=[1,1,1,1];const sh=SHADE[s];
       if(!see&&edge){                       // darker in corners, like smooth lighting
         const px=x+dx,py=y+dy,pz=z+dz,o=(a,c)=>SEE[at3(px+r[0]*a+u[0]*c,py+r[1]*a+u[1]*c,pz+r[2]*a+u[2]*c)]===0?1:0;
         const l=o(-1,0),g=o(1,0),d=o(0,-1),t=o(0,1),f=(a,c,e)=>DIM[a&&c?0:3-a-c-e];L=[f(l,d,o(-1,-1)),f(g,d,o(1,-1)),f(g,t,o(1,1)),f(l,t,o(-1,1))];
       }
-      const ri=r.findIndex(v=>v),ui=u.findIndex(v=>v),w0=size(ri),h0=size(ui),u0=dy||r[ri]>0?lo[ri]:16-hi[ri],v0=ui===1?16-hi[1]:u[2]<0?lo[2]:16-hi[2];
-      quad(x*16+corner[0],y*16+corner[1],z*16+corner[2],r[0]*w0,r[1]*w0,r[2]*w0,u[0]*h0,u[1]*h0,u[2]*h0,u0,v0,u0+w0,v0+h0,F[s===0?0:s===1?1:2],L[0]*sh,L[1]*sh,L[2]*sh,L[3]*sh,s);
+      const w0=size(ri),h0=size(ui),u0=dy||r[ri]>0?lo[ri]:16-hi[ri],v0=ui===1?16-hi[1]:u[2]<0?lo[2]:16-hi[2];
+      quad(x*16+c0,y*16+c1,z*16+c2,r[0]*w0,r[1]*w0,r[2]*w0,u[0]*h0,u[1]*h0,u[2]*h0,u0,v0,u0+w0,v0+h0,F[s===0?0:s===1?1:2],L[0]*sh,L[1]*sh,L[2]*sh,L[3]*sh,s);
     }
   };
   for(let y=0;y<16;y++)for(let z=0;z<16;z++)for(let x=0;x<16;x++){
     const id=at3(x,y,z);if(!id)continue;
     if(SEE[id]===2){late.push(x,y,z,id);continue}
     if(id===WEBS){if(at3(x-1,y,z)===WEBS&&at3(x+1,y,z)===WEBS&&at3(x,y-1,z)===WEBS&&at3(x,y+1,z)===WEBS&&at3(x,y,z-1)===WEBS&&at3(x,y,z+1)===WEBS)continue;const p=FACE[id][0],X=x*16,Y=y*16,Z=z*16;for(const [a,b,c,d] of [[0,0,16,16],[16,16,0,0],[0,16,16,0],[16,0,0,16]])quad(X+a,Y,Z+b,c-a,0,d-b,0,16,0,0,0,16,16,p,1,1,1,1,0);continue}
+    const p=((y+1)*PAD+z+1)*PAD+x+1;               // a block with solid blocks on all sides can not be seen
+    if(!SEE[id]&&!SEE[near3[p+PAD*PAD]]&&!SEE[near3[p-PAD*PAD]]&&!SEE[near3[p+PAD]]&&!SEE[near3[p-PAD]]&&!SEE[near3[p+1]]&&!SEE[near3[p-1]]&&!Sim.BLOCKS[id].box)continue;
     cube(x,y,z,id);
   }
   const solid=n;for(let i=0;i<late.length;i+=4)cube(late[i],late[i+1],late[i+2],late[i+3]);
@@ -1654,7 +1669,7 @@ function meshPiece(w,sx,sy,sz){
 }
 
 /* ---- the scene: which world is shown and what is still to be drawn again ---- */
-const scene={world:null,piece:new Map(),dirty:new Set(),area:new Map(),mask:null,mx:0,mz:0,maskNew:true};
+const scene={world:null,piece:new Map(),dirty:new Set(),area:new Map(),mask:null,mx:0,mz:0,maskNew:true,sorted:0};
 const MASK=512;
 function showWorld(w){
   if(scene.world===w)return;
@@ -1668,15 +1683,20 @@ const dropPiece=p=>{if(p.vao){gl.deleteVertexArray(p.vao);gl.deleteBuffer(p.vbo)
 const pieceKey=(x,y,z)=>((x+524288)*1048576+z+524288)*4096+y+2048;
 /* makes new triangles for pieces that changed, for a few milliseconds at a time */
 function updateScene(ms){
-  const w=scene.world;if(!w||!gl)return;
+  const w=scene.world;if(!w||!gl)return;let fresh=false;
   if(w.touched&&w.touched.size){
     for(const k of w.touched){
       const [x,,z]=Sim.World.where(k),c=x+','+z;scene.dirty.add(k);
       if(!scene.area.has(c)){scene.area.set(c,false);scene.dirty.add(pieceKey(x,w.top-1>>4,z))}      // a new area: draw its grass too
     }
-    w.touched.clear();
+    w.touched.clear();fresh=true;
   }
   if(!scene.dirty.size)return;
+  /* with a lot to do, start with what the camera looks at */
+  if(scene.dirty.size>40&&(fresh||performance.now()-scene.sorted>400)){
+    const a=cam.t[0]/16-.5,b=cam.t[1]/16-.5,c=cam.t[2]/16-.5,far=[];for(const k of scene.dirty){const [x,y,z]=Sim.World.where(k);far.push([(x-a)**2+(z-c)**2+(y-b)**2*.25,k])}
+    far.sort((p,q)=>p[0]-q[0]);scene.dirty=new Set(far.map(p=>p[1]));scene.sorted=performance.now();
+  }
   const until=performance.now()+ms;
   for(const k of scene.dirty){
     scene.dirty.delete(k);const [x,y,z]=Sim.World.where(k),old=scene.piece.get(k);if(old)dropPiece(old);
@@ -1862,7 +1882,7 @@ function tag(s,cx,cy,px,bg){
 let test=null,mode='idle',rate=20,acc=0,puffs=[],bursts=[],hoverRow=0;
 let buried=0;                            // how many TNT start inside a block
 let plan=[],planWorld=new Sim.World(),planTargets=[],scriptsNow=[],edited=false;
-const rules=()=>({world:{ground:opt.ground,top:opt.top},breaks:opt.breaks,loaded:opt.loaded});
+const rules=()=>({world:{ground:opt.ground,top:opt.top},breaks:opt.breaks,loaded:opt.loaded,halt:opt.halt});
 
 /* mode: idle | run | frozen | done */
 const running=()=>mode==='run'||mode==='frozen';
@@ -2573,7 +2593,7 @@ $('#full').onclick=()=>fullSize(!$('.app').classList.contains('full'));
 /* ---- settings panel ---- */
 const panel=$('#settings');
 const CHOICES=[
-  ['Minecraft world',[['breaks','Blasts break blocks'],['ground','Ground',{grass:'Grass',flat:'Superflat',stone:'Stone',end:'End',nether:'Nether',hard:'Obsidian'}],['top','Ground height (Y)','number'],['loaded','Loaded chunks around 0, 0',[0,16,1]]]],
+  ['Minecraft world',[['halt','TNT stops 1 tick after it spawns'],['breaks','Blasts break blocks'],['ground','Ground',{grass:'Grass',flat:'Superflat',stone:'Stone',end:'End',nether:'Nether',hard:'Obsidian'}],['top','Ground height (Y)','number'],['loaded','Loaded chunks around 0, 0',[0,16,1]]]],
   ['Look',[['theme','Theme',{dark:'Dark',light:'Light'}],['world','Sky',{night:'Night',day:'Day',void:'Empty'}],['size','Block size',{small:'Small',normal:'Normal',large:'Large'}]]],
   ['Camera',[['style','Dragging turns',{orbit:'Around the TNT',look:'Your head'}],['fov','Field of view',[30,100,1]],['turn','Turning speed',[.3,2.5,.1]],['fly','Flying speed',[.3,4,.1]],['follow','Follow the TNT']]],
   ['Show in the world',[['numbers','Fuse numbers'],['arrows','Speed arrows (orange goes up)'],['paths','Paths of the TNT'],['marks','Blast marks'],['smoke','Blast smoke'],['grid','Block grid on the ground']]],
@@ -2603,7 +2623,7 @@ function buildSettings(){
   }
   const b=el('button','btn');b.type='button';b.textContent='Reset settings';b.onclick=()=>{const seen=opt.tips;const up=OPT0.top-opt.top;Object.assign(opt,OPT0,{tips:seen});cam.t[1]+=up;cam.to.t[1]+=up;applyOpt();stop();planChanged();buildSettings()};panel.append(b);
 }
-const WORLDLY=['ground','top','breaks','loaded'];             // these change the world, so the old result no longer fits
+const WORLDLY=['ground','top','breaks','loaded','halt'];             // these change the world, so the old result no longer fits
 function setOpt(k,v){
   if(opt[k]===v)return;const up=k==='top'?v-opt.top:0;opt[k]=v;applyOpt();
   if(WORLDLY.includes(k)){if(up){cam.t[1]+=up;cam.to.t[1]+=up}stop();planChanged()}
@@ -2643,7 +2663,7 @@ function advance(now){
     redraw();
   }
   else if(test?.busy)doTick(performance.now()+14);
-  moveCamera(now,dt);updateScene(running()?5:9);
+  moveCamera(now,dt);updateScene(running()?6:12);
   if(rowsDirty)drawRows();
   if(dirty&&gl&&!glLost){dirty=false;draw()}
 }
