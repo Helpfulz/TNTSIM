@@ -695,12 +695,12 @@ const Sim=(()=>{
 
   /* ---------- one TNT ---------- */
   /* Lighting a TNT gives it a small hop up and a push in a random direction.
-     X cancel / Z cancel remove that push on their axis. Motion is added on top. */
+     X, Y and Z cancel remove that push on their axis. Motion is added on top. */
   function light(o,rng){
     const a=rng.double()*TURN;
     return {id:0,x:o.x,y:o.y,z:o.z,px:o.x,py:o.y,pz:o.z,
-      vx:(o.cx?0:-Math.sin(a)*KICK)+(o.mx||0), vy:(o.hop===false?0:HOP)+(o.my||0), vz:(o.cz?0:-Math.cos(a)*KICK)+(o.mz||0),
-      fuse:o.fuse,born:0,cell:NaN,slot:0,power:o.power??4,grav:o.grav!==false,ground:false,stuck:false,gone:false,speed:0,path:null,src:o.id};
+      vx:(o.cx?0:-Math.sin(a)*KICK)+(o.mx||0), vy:(o.cy?0:HOP)+(o.my||0), vz:(o.cz?0:-Math.cos(a)*KICK)+(o.mz||0),
+      fuse:o.fuse,born:0,cell:NaN,slot:0,power:o.power??4,grav:o.grav!==false,ground:false,stuck:false,gone:false,speed:0,path:null,src:o.id,up:o.cy?0:HOP};
   }
   const same=(a,b)=>Math.abs(b-a)<f32(1e-5),SLOW=f32(.05),BOUNCY=f32(.8);
   function tickTnt(t,w,explode){
@@ -761,7 +761,7 @@ const Sim=(()=>{
         default:{                                     // spawn, ring, stack
           const n=b.n(env);mine.last=[];
           for(let q=0;q<n;q++){
-            const o={id:b.id,x:b.x(env),y:b.y(env),z:b.z(env),fuse:b.fuse(env),cx:b.cx,cz:b.cz,mx:b.mx(env),my:b.my(env),mz:b.mz(env),power:b.power(env),grav:b.grav,hop:b.hop};
+            const o={id:b.id,x:b.x(env),y:b.y(env),z:b.z(env),fuse:b.fuse(env),cx:b.cx,cy:b.cy,cz:b.cz,mx:b.mx(env),my:b.my(env),mz:b.mz(env),power:b.power(env),grav:b.grav};
             if(b.type==='ring'){
               const a=q/n*2*Math.PI,s=Math.sin(a),c=Math.cos(a),r=b.r(env),out=b.out(env);
               o.x+=round(c)*r;o.z+=round(s)*r;o.mx+=round(c)*out;o.mz+=round(s)*out;
@@ -1067,14 +1067,14 @@ const tnt='<img class="tnt" alt="" draggable="false" data-tnt>',stone=k=>`<img c
 
 /* ---- the kinds of blocks ---- */
 const xyz='<div class="row band spread">'+pair('X','x')+pair('Y','y')+pair('Z','z')+'</div>';
-const more='<button class="more" type="button" aria-label="More settings" title="Motion, blast power, gravity and hop">'+ICO.open+'</button>';
-const fuseRow='<div class="row fuse">'+pair('Fuse','fuse')+'<span class="pair push-right">Cancel '+flip('cx','X','X cancel','X cancel: no random sideways drift on X')+flip('cz','Z','Z cancel','Z cancel: no random sideways drift on Z')+'</span></div>';
+const more='<button class="more" type="button" aria-label="More settings" title="Motion, blast power and gravity">'+ICO.open+'</button>';
+const fuseRow='<div class="row fuse">'+pair('Fuse','fuse')+'<span class="pair push-right">Cancel '+flip('cx','X','X cancel','X cancel: no random sideways drift on X')+flip('cy','Y','Y cancel','Y cancel: no small jump up when it is lit')+flip('cz','Z','Z cancel','Z cancel: no random sideways drift on Z')+'</span></div>';
 const extra='<div class="row band">Motion '+pair('X','mx')+pair('Y','my')+pair('Z','mz')+'</div><div class="row">'+pair('Blast power','power')+'<span class="pair push-right">'
-  +flip('grav','Gravity','Gravity','Off: the TNT does not fall')+flip('hop','Hop','Start hop','The small jump TNT makes when it is lit')+'</span></div>';
-const TNTP=(o={})=>({n:'1',x:'0',y:''+opt.top,z:'0',fuse:'80',cx:false,cz:false,more:false,mx:'0',my:'0',mz:'0',power:'4',grav:true,hop:true,...o});
+  +flip('grav','Gravity','Gravity','Off: the TNT does not fall')+'</span></div>';
+const TNTP=(o={})=>({n:'1',x:'0',y:''+opt.top,z:'0',fuse:'80',cx:false,cy:false,cz:false,more:false,mx:'0',my:'0',mz:'0',power:'4',grav:true,...o});
 const KINDS={
   start:{name:'When test starts',set:'TNT',look:'start',ico:ICO.play,hint:'Everything snapped under it runs when you press Start test. With more than one, the highest runs first.',make:()=>({}),body:()=>`<div class="row">${ICO.play}When test starts</div>`},
-  spawn:{name:'Spawn TNT',set:'TNT',look:'tnt',ico:tnt,hint:'Lit TNT at one spot. Open the arrow for motion, blast power, gravity and hop.',make:()=>TNTP(),
+  spawn:{name:'Spawn TNT',set:'TNT',look:'tnt',ico:tnt,hint:'Lit TNT at one spot. Cancel stops the push it gets when it is lit: X and Z sideways, Y up. Open the arrow for motion, blast power and gravity.',make:()=>TNTP(),
     body:p=>`<div class="row">${tnt}Spawn ${num('n')} TNT ${more}</div>${xyz}${fuseRow}${p.more?extra:''}`},
   /* ring and stack are not on the shelf any more, but scripts that already use them still work */
   ring:{name:'TNT ring',old:true,set:'TNT',look:'tnt',ico:tnt,hint:'A circle of TNT for 360 degree payloads. Out sends it flying outwards.',make:()=>TNTP({n:'12',r:'3',out:'0',cx:true,cz:true}),
@@ -1135,7 +1135,7 @@ function fitNum(i){if(!ruler.set){ruler.set=1;ruler.font='600 15px '+getComputed
 const plain=v=>/^-?(\d+\.?\d*|\.\d+)$/.test(v);
 function showNum(i,v){i.value=v;i.classList.toggle('math',!plain(v));i.classList.remove('bad');fitNum(i)}
 const setPics=e=>{for(const k in pics)for(const m of e.querySelectorAll(`[data-${k}]`))m.src=pics[k];for(const m of e.querySelectorAll('[data-mat]'))m.src=matPic(m.dataset.mat)};
-const DEFAULTS={mx:'0',my:'0',mz:'0',power:'4',grav:true,hop:true};
+const DEFAULTS={mx:'0',my:'0',mz:'0',power:'4',grav:true};
 function blockEl(b){
   const K=KINDS[b.type],e=el('div',`block ${b.type} g-${K.look}`,`<svg class="shape" aria-hidden="true"><path class="edge"/></svg>${K.body(b.p)}`);
   e.dataset.id=b.id;e.tabIndex=0;e.setAttribute('role','group');e.setAttribute('aria-label',K.name+' block');
@@ -1161,6 +1161,7 @@ function tidyBlock(b,inside){
   /* a short-lived Swing block was only TNT with a lower fuse: turn it into that */
   if(b&&b.type==='swing'){const p=b.p||{},f=p.charge??'60',e=p.early??'1';b={type:'spawn',p:{n:p.n??'10',x:p.x,y:p.y,z:p.z,fuse:plain(String(f))&&plain(String(e))?String(f-e):`(${f})-(${e})`,cx:true,cz:true}};for(const k in b.p)if(b.p[k]===undefined)delete b.p[k]}
   if(!b||!KINDS[b.type]||inside&&b.type==='start')return null;
+  if(isTnt(b.type)&&b.p&&b.p.hop===false&&b.p.cy===undefined)b={...b,p:{...b.p,cy:true}};       // older scripts called this "Hop off"
   const n=newBlock(b.type),p=b.p||{};
   for(const k in n.p)if(k in p)n.p[k]=FIELDS[k]?clean(k,String(p[k]))??n.p[k]:PICKS[k]?(p[k] in PICKS[k].list?p[k]:n.p[k]):!!p[k];
   if(n.kids&&Array.isArray(b.kids))n.kids=b.kids.map(k=>tidyBlock(k,true)).filter(Boolean);
@@ -1526,7 +1527,7 @@ function program(list,scope,errs){
       case 'box': return{...o,on:p.act==='place',hollow:p.form==='hollow',block:Sim.ID[p.block],x:R('x1'),y:R('y1'),z:R('z1'),x2:R('x2'),y2:R('y2'),z2:R('z2')};
       case 'target': return{...o,x:R('x'),z:R('z'),r:R('r')};
     }
-    const t={...o,cx:p.cx,cz:p.cz,grav:p.grav,hop:p.hop};
+    const t={...o,cx:p.cx,cy:p.cy,cz:p.cz,grav:p.grav};
     for(const k of ['n','x','y','z','fuse','mx','my','mz','power',...b.type==='ring'?['r','out']:b.type==='stack'?['gap','step']:[]])t[k]=R(k);
     return t;
   });
@@ -1694,10 +1695,10 @@ function updateScene(ms){
 function setupTerrain(){
   P.piece=prog(`layout(location=0) in vec3 a;layout(location=1) in vec4 b;layout(location=2) in float s;uniform mat4 m;uniform vec3 off;out vec3 v;out vec3 p;out float l;flat out float t;
     void main(){p=a/16.+off;v=vec3(b.xy/16.,b.z);l=b.w/255.;t=s;gl_Position=m*vec4(p,1);}`,
-   `in vec3 v;in vec3 p;in float l;flat in float t;uniform sampler2DArray pic;uniform vec3 low,kind;uniform vec2 fog;uniform vec3 cell;uniform float glass,floor0;out vec4 o;
+   `in vec3 v;in vec3 p;in float l;flat in float t;uniform sampler2DArray pic;uniform vec3 low,kind;uniform vec2 fog;uniform vec3 cell;uniform float glass,floor0,thin;out vec4 o;
     void main(){vec4 c=texture(pic,v,-.5);if(glass<.5&&c.a<.5)discard;vec3 q=c.rgb*mix(1.,.62,kind.y)*mix(kind.x,1.,kind.y);q=mix(q,vec3(dot(q,vec3(.33)))*.8,kind.y*.3);bool f=t<.5&&abs(p.y-cell.y)<.01&&abs(v.z-floor0)<.5&&kind.y>.5;if(f)q=vec3(.125,.133,.153);
      if(t<.5&&kind.z>.5&&glass<.5){vec2 g=p.xz+cell.xz,d=fwidth(g);vec2 e=abs(fract(g-.5)-.5)/d;float k=(1.-min(min(e.x,e.y),1.))*clamp(1.-max(d.x,d.y)*5.,0.,1.);q=f?q+.085*k:q*(1.-.22*k);}
-     q*=l;float z=length(p.xz);o=vec4(mix(q,low,smoothstep(fog.x,fog.y,z)),glass>.5?max(c.a*.86,.35):1.);}`);
+     q*=l;float z=length(p.xz);o=vec4(mix(q,low,smoothstep(fog.x,fog.y,z)),glass>.5?max(c.a*.86,.35):thin);}`);
   T.pic=texArray(LAYERS,true);
   G.quads=gl.createBuffer();gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.quads);const i=new Uint16Array(12300*6);for(let q=0;q<12300;q++)i.set([0,1,2,0,2,3].map(v=>q*4+v),q*6);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,i,gl.STATIC_DRAW);
   T.mask=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,T.mask);for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
@@ -1708,9 +1709,9 @@ function sendMask(){
   gl.bindTexture(gl.TEXTURE_2D,T.mask);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,MASK,MASK,0,gl.RED,gl.UNSIGNED_BYTE,scene.mask);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
 }
 /* draws the pieces you can see; glass-like blocks come last */
-function drawPieces(E,sky,fog,late){
+function drawPieces(E,sky,fog,late,thin=1){
   if(!scene.piece.size)return;
-  const u=P.piece.u;gl.useProgram(P.piece.p);gl.uniformMatrix4fv(u.m,false,VP);gl.uniform3fv(u.low,sky.low);gl.uniform3f(u.kind,sky.light,sky.bare,opt.grid?1:0);gl.uniform2f(u.fog,fog[0],fog[1]);gl.uniform1f(u.glass,late?1:0);
+  const u=P.piece.u;gl.useProgram(P.piece.p);gl.uniformMatrix4fv(u.m,false,VP);gl.uniform3fv(u.low,sky.low);gl.uniform3f(u.kind,sky.light,sky.bare,opt.grid?1:0);gl.uniform2f(u.fog,fog[0],fog[1]);gl.uniform1f(u.glass,late?1:0);gl.uniform1f(u.thin,thin);
   gl.uniform3f(u.cell,E[0]-Math.floor(E[0]),opt.top-E[1],E[2]-Math.floor(E[2]));gl.uniform1f(u.floor0,FACE[scene.world.lay[127]][0]);gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.pic);
   const f=B.f,wide=Math.hypot(Math.tan(fov()/2)*Math.max(1,W/H),Math.tan(fov()/2))+.05;
   for(const p of scene.piece.values()){
@@ -1803,12 +1804,12 @@ function setupGL(){
      if(stars>0.&&d.y>.04){vec3 a=abs(d);vec3 q=d/max(a.x,max(a.y,a.z));vec3 p=floor(q*95.);float h=fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.55);if(h>.9975)c+=vec3(.75,.8,.9)*(h-.9975)*340.*smoothstep(.03,.14,d.y);}
      o=vec4(c,1);}`);
   P.ground=prog(`layout(location=0) in vec2 a;uniform mat4 m;uniform vec3 e;uniform float size;out vec3 w;void main(){w=vec3(a.x*size+e.x,0.,a.y*size+e.z);gl_Position=m*vec4(w.x,e.y,w.z,1);}`,
-   `in vec3 w;uniform sampler2DArray t;uniform sampler2D mask;uniform vec2 fog,hole;uniform vec3 eye,low;uniform vec3 kind;uniform float layer;out vec4 o;
+   `in vec3 w;uniform sampler2DArray t;uniform sampler2D mask;uniform vec2 fog,hole;uniform vec3 eye,low;uniform vec3 kind;uniform float layer,thin;out vec4 o;
     bool cut(vec2 q){ivec2 a=ivec2(floor((q+hole)/16.));return a.x>=0&&a.y>=0&&a.x<512&&a.y<512&&texelFetch(mask,a,0).r>.5;}
     void main(){vec2 p=w.xz,d=fwidth(p),h=d*.8;if(cut(p+h)&&cut(p-h)&&cut(p+vec2(h.x,-h.y))&&cut(p+vec2(-h.x,h.y)))discard;
      vec3 c=mix(texture(t,vec3(p,layer)).rgb*kind.x,vec3(.125,.133,.153),kind.y);
      vec2 g=abs(fract(p-.5)-.5)/d;float l=(1.-min(min(g.x,g.y),1.))*clamp(1.-max(d.x,d.y)*5.,0.,1.);l*=kind.z;c=mix(c*(1.-.22*l),c+.085*l,kind.y);
-     float z=length(w.xz-eye.xz);o=vec4(mix(c,low,smoothstep(fog.x,fog.y,z)),1);}`);
+     float z=length(w.xz-eye.xz);o=vec4(mix(c,low,smoothstep(fog.x,fog.y,z)),thin);}`);
   P.tnt=prog(`layout(location=0) in vec3 a;layout(location=1) in vec3 uv;layout(location=2) in vec3 n;layout(location=3) in vec4 i;layout(location=4) in vec2 k;
     uniform mat4 m;out vec3 v;out float s;out vec2 h;
     void main(){v=uv;h=k;vec3 A=normalize(vec3(.2,1,-.7)),B=normalize(vec3(-.2,1,.7));s=min(1.,(max(0.,dot(A,n))+max(0.,dot(B,n)))*.6+.4);
@@ -2063,17 +2064,11 @@ $('#ride').onclick=()=>{follows=!follows;lockAt=null;drawPeek()};
 $('#unpick').onclick=()=>{picked=0;follows=false;drawPeek();redraw()};
 
 /* ---- camera ---- */
-const lowest=(y,dist)=>Math.asin(Math.max(-1,Math.min(1,(Math.min(opt.top,y)+.12-y)/dist)));       // stay above the ground
-/* the point the camera looks at can go down into a crater, but not into the ground itself */
-function settle(p){
-  if(p[1]>=opt.top)return;
-  const w=scene.world,x=Math.floor(p[0]),z=Math.floor(p[2]);if(!w){p[1]=opt.top;return}
-  if(p[1]<w.min)p[1]=w.min;let y=Math.floor(p[1]);if(!Sim.SOLID[w.get(x,y,z)])return;
-  while(y<opt.top&&Sim.SOLID[w.get(x,y,z)])y++;p[1]=y+.02;
-}
+/* The camera goes through blocks and through the ground, like spectator mode. Only far below the world it stops, so it can not get lost. */
+const settle=p=>{const low=(scene.world?.min??opt.top-128)-40;if(p[1]<low)p[1]=low};
 const dirOf=(yaw,pitch)=>{const c=Math.cos(pitch);return[-Math.sin(yaw)*c,-Math.sin(pitch),-Math.cos(yaw)*c]};
 function basis(){
-  const f=dirOf(cam.yaw,Math.max(cam.pitch,lowest(cam.t[1],cam.dist))),r=[Math.cos(cam.yaw),0,-Math.sin(cam.yaw)],u=cross(r,f);
+  const f=dirOf(cam.yaw,cam.pitch),r=[Math.cos(cam.yaw),0,-Math.sin(cam.yaw)],u=cross(r,f);
   return{f,r,u,eye:[cam.t[0]-f[0]*cam.dist,cam.t[1]-f[1]*cam.dist,cam.t[2]-f[2]*cam.dist]};
 }
 let B=basis(),VP=null,W=1,H=1,DPR=1;
@@ -2158,7 +2153,6 @@ function shownAt(id){
 }
 function moveCamera(now,dt){
   fly(dt);if(running()&&at===null)follow(dt);ride();
-  if(cam.to.t[1]<opt.top){const y=cam.to.t[1];settle(cam.to.t);if(cam.to.t[1]!==y)cam.moving=true}       // the ground came back, for example with Clear
   if(!cam.moving)return;
   const q=1-Math.exp(-dt*cam.soft),o=cam.to;let left=0;
   const go=(a,b,size)=>{const d=b-a;left=Math.max(left,Math.abs(d)/size);return a+d*q};
@@ -2170,15 +2164,15 @@ function moveCamera(now,dt){
 const nudgeCam=()=>{cam.soft=22;if(still.matches)setCam({...cam.to,t:[...cam.to.t]});else cam.moving=true;redraw()};
 /* dragging: around the TNT, or like a player turning their head */
 function turn(dx,dy){
-  const o=cam.to,eye=opt.style==='look'?(()=>{const f=dirOf(o.yaw,Math.max(o.pitch,lowest(o.t[1],o.dist)));return o.t.map((v,i)=>v-f[i]*o.dist)})():null;
+  const o=cam.to,eye=opt.style==='look'?(()=>{const f=dirOf(o.yaw,o.pitch);return o.t.map((v,i)=>v-f[i]*o.dist)})():null;
   o.yaw-=dx;o.pitch=Math.min(1.55,Math.max(-1.5,o.pitch+dy));
   if(eye){const f=dirOf(o.yaw,o.pitch);o.t=eye.map((v,i)=>v+f[i]*o.dist);follows=false;cam.free=true;setCam({...o,t:[...o.t]})}
-  else{o.pitch=Math.max(o.pitch,lowest(o.t[1],o.dist));nudgeCam()}
+  else nudgeCam();
 }
 /* zoom towards what is under the mouse, so that spot stays where it is */
 function zoom(k,sx=W/2,sy=H/2){
   const o=cam.to,d=Math.min(Math.max(2000,o.dist),Math.max(.7,o.dist*k)),real=d/o.dist,p=follows?null:spotAt(sx,sy);
-  if(p){for(let i=0;i<3;i++)o.t[i]=p[i]+(o.t[i]-p[i])*real;if(real>k*1.02&&k<1){const f=rayAt(sx,sy);for(let i=0;i<3;i++)o.t[i]+=f[i]*o.dist*(1-k)*2}}      // as close as it gets: keep moving forward
+  if(p){for(let i=0;i<3;i++)o.t[i]=p[i]+(o.t[i]-p[i])*real;if(real>k*1.02&&k<1){const f=rayAt(sx,sy);for(let i=0;i<3;i++)o.t[i]+=f[i]*Math.max(1.5,o.dist)*(1-k)*2}}      // as close as it gets: keep moving forward, through blocks too
   o.dist=d;settle(o.t);cam.hold=true;if(!follows)cam.free=true;nudgeCam();
 }
 function shift(dx,dy,depth=cam.dist){
@@ -2194,9 +2188,11 @@ function spotAt(sx,sy){
 /* how far along a line the first solid block is */
 function rayBlock(w,o,d,max){
   let t=0;if(o[1]>w.hi){if(d[1]>=-1e-5)return Infinity;t=(w.hi-o[1])/d[1]+1e-6}       // straight to the height where blocks start
+  else if(o[1]<w.min){if(d[1]<=1e-5)return Infinity;t=(w.min-o[1])/d[1]+1e-6}
   if(t>max)return Infinity;
   const p=o.map((v,i)=>v+d[i]*t),c=p.map(Math.floor),s=d.map(Math.sign),n=d.map((v,i)=>v?t+((v>0?c[i]+1:c[i])-p[i])/v:Infinity),m=d.map(v=>v?Math.abs(1/v):Infinity);let steps=0;
-  while(t<max&&steps++<900){if(c[1]<w.min||c[1]>w.hi&&d[1]>0)return Infinity;if(Sim.SOLID[w.get(c[0],c[1],c[2])])return t;const i=n[0]<n[1]?n[0]<n[2]?0:2:n[1]<n[2]?1:2;t=n[i];n[i]+=m[i];c[i]+=s[i]}
+  let inside=Sim.SOLID[w.get(...c)]===1;                       // the camera is in a block: look through it, up to the next block after some air
+  while(t<max&&steps++<900){if(c[1]<w.min||c[1]>w.hi&&d[1]>0)return Infinity;if(Sim.SOLID[w.get(c[0],c[1],c[2])]){if(!inside)return t}else inside=false;const i=n[0]<n[1]?n[0]<n[2]?0:2:n[1]<n[2]?1:2;t=n[i];n[i]+=m[i];c[i]+=s[i]}
   return Infinity;
 }
 /* the nearest TNT drawn under a point of the screen */
@@ -2285,7 +2281,7 @@ view.addEventListener('contextmenu',e=>e.preventDefault());
 /* ---- the little X Y Z helper: shows the directions, click one to look from there ---- */
 const AXES=[['X',1,0,0],['Y',0,1,0],['Z',0,0,1],['',-1,0,0],['',0,-1,0],['',0,0,-1]],balls=AXES.map(([n,x,y,z],i)=>{
   const b=el('button','ball '+'xyz'[i%3]+(n?'':' minus')),full=(n?'':'minus ')+'XYZ'[i%3];b.type='button';b.textContent=n;b.title=`Look from ${full}`;b.setAttribute('aria-label',b.title);b.tabIndex=n?0:-1;
-  b.onclick=()=>{const g={yaw:cam.to.yaw,pitch:.03,dist:cam.to.dist,t:cam.to.t};if(x)g.yaw=x*Math.PI/2;if(z)g.yaw=z>0?0:Math.PI;if(y)g.pitch=y>0?1.55:-1.5;g.pitch=Math.max(g.pitch,lowest(g.t[1],g.dist));flyTo(g)};
+  b.onclick=()=>{const g={yaw:cam.to.yaw,pitch:.03,dist:cam.to.dist,t:cam.to.t};if(x)g.yaw=x*Math.PI/2;if(z)g.yaw=z>0?0:Math.PI;if(y)g.pitch=y>0?1.55:-1.5;flyTo(g)};
   return b;
 });
 $('#axes').append(...balls);
@@ -2317,15 +2313,18 @@ function draw(){
   /* ground: texture and grid repeat every block, so only the part of the eye position inside a block matters */
   showWorld(viewWorld());sendMask();
   const fx=Math.floor(E[0]),fz=Math.floor(E[2]),far=Math.max(90,cam.dist*2.2),fog=[far*.7,far*2.6],G0=opt.top-E[1];
-  if(G0<0){                                                 // from under the ground you can look through it
-    u=use(P.ground);gl.uniform3f(u.e,E[0]-fx,G0,E[2]-fz);gl.uniform3f(u.eye,E[0]-fx,0,E[2]-fz);
+  const ground=thin=>{
+    u=use(P.ground);gl.uniform1f(u.thin,thin);gl.uniform3f(u.e,E[0]-fx,G0,E[2]-fz);gl.uniform3f(u.eye,E[0]-fx,0,E[2]-fz);
     gl.uniform2f(u.fog,...fog);gl.uniform1f(u.size,Math.max(3000,far*6));gl.uniform3fv(u.low,sky.low);gl.uniform3f(u.kind,sky.light,sky.bare,opt.grid?1:0);
     gl.uniform1f(u.layer,FACE[scene.world.lay[127]][0]);gl.uniform2f(u.hole,scene.mx===null?-1e7:fx-scene.mx*16,scene.mx===null?-1e7:fz-scene.mz*16);
     gl.uniformMatrix4fv(u.m,false,mul(VP,new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,fx-E[0],0,fz-E[2],1])));
     gl.uniform1i(u.mask,1);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,T.mask);gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.pic);gl.bindVertexArray(G.ground.vao);gl.drawArrays(gl.TRIANGLES,0,6);
-  }
+  };
+  if(G0<0)ground(1);
   gl.enable(gl.CULL_FACE);drawPieces(E,sky,fog,false);gl.disable(gl.CULL_FACE);
+  if(G0>=0){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);ground(.45);
+    gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);drawPieces(E,sky,fog,false,.45);gl.cullFace(gl.BACK);gl.disable(gl.CULL_FACE);gl.depthMask(true);gl.disable(gl.BLEND)}      // from below, the ground and the craters are see-through
 
   const shade=[],lines=[],px=Math.max(1,Math.round(2*DPR)),N=shown.n,live=shown.live;
   const world=scene.world,targets=test&&!edited?test.targets:planTargets;
@@ -2354,7 +2353,7 @@ function draw(){
       box(lines,p.x,p.y,p.z,1.006,on?[1,.83,.3,1]:[1,1,1,.45]);
       if(p.y>opt.top+.01)lines.push(p.x-E[0],p.y-E[1],p.z-E[2],p.x-E[0],G0,p.z-E[2],...(on?[1,.83,.3,.95]:[1,1,1,lit.size>40?.12:.4]));
       /* an arrow for TNT that starts with speed: where it goes in 6 ticks */
-      const v=[p.vx,p.vy-.2,p.vz];if(Math.hypot(...v)>.21)lines.push(p.x-E[0],p.y+.5-E[1],p.z-E[2],p.x+v[0]*6-E[0],p.y+.5+v[1]*6-E[1],p.z+v[2]*6-E[2],1,.83,.3,1);
+      const v=[p.vx,p.vy-p.up,p.vz];if(Math.hypot(...v)>.03)lines.push(p.x-E[0],p.y+.5-E[1],p.z-E[2],p.x+v[0]*6-E[0],p.y+.5+v[1]*6-E[1],p.z+v[2]*6-E[2],1,.83,.3,1);
     }
   }
   /* X goes red, Z goes blue, from the corner of block 0,0 */
