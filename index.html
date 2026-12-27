@@ -192,6 +192,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 .view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #tags{pointer-events:none}
 .chip{position:absolute;background:var(--chip);color:#fff;border-radius:6px;padding:7px 10px 6px;line-height:1.15}
+#status,#time,#peek,.view-tools,#axes{contain:layout style}
 #status{left:12px;top:12px;font-weight:600;font-size:15px;max-width:calc(100% - 404px);pointer-events:none}
 #help{left:12px;bottom:12px;pointer-events:none;max-width:calc(100% - 116px)}
 #away{left:50%;top:56px;transform:translateX(-50%);border:0;font-weight:600;white-space:nowrap}
@@ -434,7 +435,8 @@ const Sim=(()=>{
   class Random{
     constructor(seed=Math.floor(Math.random()*2**48)){this.setSeed(seed)}
     setSeed(s){s=BigInt.asUintN(48,BigInt(Math.floor(s))^25214903917n);this.hi=Number(s>>24n);this.lo=Number(s&16777215n)}
-    step(){const l=this.lo*15525485+11,c=Math.floor(l/16777216);this.hi=(this.hi*15525485+this.lo*1502+c)%16777216;this.lo=l-c*16777216}
+    step(){const lo=this.lo;this.hi=Math.imul(this.hi,15525485)+Math.imul(lo,1502)+((lo*15525485+11)/16777216|0)&16777215;this.lo=Math.imul(lo,15525485)+11&16777215}
+    skip(n){let hi=this.hi|0,lo=this.lo|0;for(let i=0;i<n;i++){hi=Math.imul(hi,15525485)+Math.imul(lo,1502)+((lo*15525485+11)/16777216|0)&16777215;lo=Math.imul(lo,15525485)+11&16777215}this.hi=hi;this.lo=lo}
     int31(){this.step();return this.hi*128+(this.lo>>>17)}
     float(){this.step();return this.hi/16777216}
     double(){this.step();const a=this.hi*4+(this.lo>>>22);this.step();return(a*134217728+this.hi*8+(this.lo>>>21))*1.1102230246251565e-16}
@@ -588,9 +590,9 @@ const Sim=(()=>{
   }
 
   /* ---------- the blocks around one blast, copied into a small cube for speed ---------- */
-  const WIDE=49,win=new Uint8Array(WIDE**3),stamp=new Uint32Array(WIDE**3);let wx=0,wy=0,wz=0,wn=0,wused=0,turn=0;
+  const WIDE=49,win=new Uint8Array(WIDE**3),stamp=new Uint32Array(WIDE**3);let wx=0,wy=0,wz=0,wn=0,wused=0,wtop=0,turn=0;
   function openWindow(w,cx,cy,cz,r){
-    wn=2*r+1;wx=Math.floor(cx)-r;wy=Math.floor(cy)-r;wz=Math.floor(cz)-r;wused=0;
+    wn=2*r+1;wx=Math.floor(cx)-r;wy=Math.floor(cy)-r;wz=Math.floor(cz)-r;wused=0;wtop=-1e9;
     if(wy>=w.hi&&wy+wn<=w.max){win.fill(0,0,wn*wn*wn);return}
     win.fill(0,0,wn*wn*wn);
     for(let sy=wy>>4;sy<=wy+wn-1>>4;sy++)for(let sz=wz>>4;sz<=wz+wn-1>>4;sz++)for(let sx=wx>>4;sx<=wx+wn-1>>4;sx++){
@@ -598,8 +600,8 @@ const Sim=(()=>{
       for(let y=Math.max(wy,sy*16),ye=Math.min(wy+wn,sy*16+16);y<ye;y++){
         const v=y<w.min||y>=w.max?OUT:s?-1:w.natural(y);if(v===0)continue;
         for(let z=z0;z<z1;z++){let i=((y-wy)*wn+z-wz)*wn+x0-wx;
-          if(v>0){win.fill(v,i,i+x1-x0);wused++}
-          else{let j=(y&15)<<8|(z&15)<<4|x0&15;for(let x=x0;x<x1;x++,i++,j++)if(s[j]){win[i]=s[j];wused++}}
+          if(v>0){win.fill(v,i,i+x1-x0);wused++;if(y>wtop)wtop=y}
+          else{let j=(y&15)<<8|(z&15)<<4|x0&15;for(let x=x0;x<x1;x++,i++,j++)if(s[j]){win[i]=s[j];wused++;if(y>wtop)wtop=y}}
         }
       }
     }
@@ -662,26 +664,32 @@ const Sim=(()=>{
   /* returns the cells the rays get through, in the order they were reached; air too when "all" */
   let cells=new Int32Array(4096);
   function rays(w,cx,cy,cz,power,rng,all){
-    let n=0;const put=(x,y,z)=>{if(n*3+3>cells.length){const c=new Int32Array(cells.length*2);c.set(cells);cells=c}cells[n*3]=x;cells[n*3+1]=y;cells[n*3+2]=z;n++};
-    const small=wn>0,been=small?null:new Set();if(++turn>4e9){stamp.fill(0);turn=1}
-    if(small&&!wused&&!all){for(let i=0;i<1352;i++)rng.step();return 0}
-    for(let i=0;i<DIR.length;i+=3){
-      let f=f32(power*f32(BASE+f32(rng.float()*MORE))),x=cx,y=cy,z=cz;const dx=DIR[i],dy=DIR[i+1],dz=DIR[i+2];
-      while(f>0){
-        const bx=Math.floor(x),by=Math.floor(y),bz=Math.floor(z);
-        if(small){
-          const q=((by-wy)*wn+bz-wz)*wn+bx-wx,id=win[q];
-          if(id===OUT)break;
-          if(id!==0)f=f32(f-COST[id]);
-          if(f>0&&(id!==0||all)&&stamp[q]!==turn){stamp[q]=turn;put(bx,by,bz)}
-        }else{
-          if(by<w.min||by>=w.max)break;
-          const id=w.get(bx,by,bz);if(id!==0)f=f32(f-COST[id]);
-          if(f>0&&(id!==0||all)){const k=bx+','+by+','+bz;if(!been.has(k)){been.add(k);put(bx,by,bz)}}
+    let n=0;const small=wn>0,been=small?null:new Set();if(++turn>4e9){stamp.fill(0);turn=1}
+    const room=()=>{const c=new Int32Array(cells.length*2);c.set(cells);cells=c};
+    if(small&&!wused&&!all){rng.skip(1352);return 0}
+    /* above the highest block there is only air: nothing to look up there, and a ray that goes up from there never hits anything */
+    const roof=small&&!all?wtop+1:Infinity,tag=turn,side=wn;let hi=rng.hi|0,lo=rng.lo|0;
+    for(let i=0;i<4056;i+=3){
+      hi=Math.imul(hi,15525485)+Math.imul(lo,1502)+((lo*15525485+11)/16777216|0)&16777215;lo=Math.imul(lo,15525485)+11&16777215;      // the next random number
+      const dy=DIR[i+1];if(cy>=roof&&dy>=0)continue;
+      let f=f32(power*f32(BASE+f32(hi/16777216*MORE))),x=cx,y=cy,z=cz;const dx=DIR[i],dz=DIR[i+2];
+      if(dy<0&&cy+dy*(f*4.4446+2)>=roof)continue;                        // too weak to come down to the first block
+      if(small){
+        while(f>0){
+          if(y>=roof){if(dy>=0)break;do{x+=dx;y+=dy;z+=dz;f=f32(f-LESS)}while(y>=roof&&f>0);if(f<=0)break}
+          const bx=Math.floor(x),by=Math.floor(y),bz=Math.floor(z),q=((by-wy)*side+bz-wz)*side+bx-wx,id=win[q];
+          if(id!==0){if(id===OUT)break;f=f32(f-COST[id])}
+          if(f>0&&(id!==0||all)&&stamp[q]!==tag){stamp[q]=tag;if(n*3+3>cells.length)room();const c=n++*3;cells[c]=bx;cells[c+1]=by;cells[c+2]=bz}
+          x+=dx;y+=dy;z+=dz;f=f32(f-LESS);
         }
+      }else while(f>0){
+        const bx=Math.floor(x),by=Math.floor(y),bz=Math.floor(z);if(by<w.min||by>=w.max)break;
+        const id=w.get(bx,by,bz);if(id!==0)f=f32(f-COST[id]);
+        if(f>0&&(id!==0||all)){const k=bx+','+by+','+bz;if(!been.has(k)){been.add(k);if(n*3+3>cells.length)room();const c=n++*3;cells[c]=bx;cells[c+1]=by;cells[c+2]=bz}}
         x+=dx;y+=dy;z+=dz;f=f32(f-LESS);
       }
     }
+    rng.hi=hi;rng.lo=lo;
     return n;
   }
   /* the order the game walks through those cells: by hash, then shuffled. It decides which TNT block lights first. */
@@ -804,8 +812,8 @@ const Sim=(()=>{
     /* halt: spawned TNT moves for 1 tick and then loses its speed, like a payload that arrives from an orbital strike cannon
        world: {ground,top} - breaks: do blasts break blocks - loaded: how many chunks around 0,0 are loaded, 0 = all
        exact: use the random numbers in the same order as the game, to compare with it */
-    constructor(scripts,{seed,world,breaks=true,loaded=0,halt=false,dry=false,exact=false}={}){
-      Object.assign(this,{dry,breaks,halt,loaded,exact,rng:new Random(seed),time:0,next:0,busy:false,tnt:[],act:[],fresh:[],blasts:[],targets:[],steps:0,fastest:0,highest:-Infinity,broken:0,deepest:Infinity,lit:0,
+    constructor(scripts,{seed,world,breaks=true,loaded=0,halt=false,dry=false,exact=false,paths=true}={}){
+      Object.assign(this,{dry,paths,breaks,halt,loaded,exact,rng:new Random(seed),time:0,next:0,busy:false,tnt:[],act:[],fresh:[],blasts:[],targets:[],steps:0,fastest:0,highest:-Infinity,broken:0,deepest:Infinity,lit:0,
         full:false,boxFull:false,tooBig:false,freeze:false,early:true,world:world instanceof World?world:new World(world)});
       this.world.log=dry?null:[];this.world.rng=this.rng;
       this.threads=scripts.map(s=>{const mine={last:[]};return{g:play(s,{},this,mine),wait:null,over:false}});
@@ -814,7 +822,7 @@ const Sim=(()=>{
     add(o){
       if(this.tnt.length>=LIMIT){this.full=true;return null}
       const t=light(o,this.rng);t.id=this.tnt.length+1;t.born=this.time;
-      if(t.id<=PATHS&&!this.dry)t.path=[t.x,t.y,t.z];
+      if(t.id<=PATHS&&!this.dry&&this.paths)t.path=[t.x,t.y,t.z];
       this.tnt.push(t);return t;
     }
     ready(w){
@@ -937,6 +945,122 @@ const Maths=(()=>{
 if(typeof module!=='undefined')module.exports={Sim,Maths};
 </script>
 
+<script id="script">/* ============================================================
+   From blocks to a running test. No page code in here: the page uses it for the preview,
+   and the background engine uses it to run the test on its own processor core.
+   ============================================================ */
+/* ---- every number a block can have ---- */
+const MID='Whole numbers use the middle of the block, like /summon. Add a decimal point for an exact spot';
+const FIELDS={
+  n:{name:'How many TNT',int:true,min:0,max:12000},
+  x:{name:'X',min:-30000,max:30000,mid:true,tip:MID},
+  y:{name:'Y',min:-1000,max:10000,tip:'Height. The ground is at 0, unless you change it in Settings'},
+  z:{name:'Z',min:-30000,max:30000,mid:true,tip:MID},
+  fuse:{name:'Fuse in ticks',int:true,min:1,max:32767,tip:'80 is normal TNT. 20 ticks is 1 second'},
+  mx:{name:'Motion X',min:-100,max:100,tip:'Blocks per tick. 1 is 20 blocks per second'},
+  my:{name:'Motion Y',min:-100,max:100,tip:'Blocks per tick. Minus goes down'},
+  mz:{name:'Motion Z',min:-100,max:100,tip:'Blocks per tick. 1 is 20 blocks per second'},
+  power:{name:'Blast power',min:0,max:50,tip:'4 is normal TNT. It pushes TNT up to 2 x this many blocks away. 0 pushes nothing'},
+  r:{name:'Radius',min:0,max:1000,tip:'In blocks'},
+  out:{name:'Speed outwards',min:-100,max:100,tip:'Blocks per tick away from the middle. Minus goes inwards'},
+  gap:{name:'Gap',min:-100,max:100,tip:'Blocks between each TNT, going up. Minus goes down'},
+  step:{name:'Fuse step',int:true,min:-1000,max:1000,tip:'How many more ticks of fuse each TNT gets than the one before'},
+  ticks:{name:'Ticks to wait',int:true,min:1,max:100000,tip:'20 ticks is 1 second'},
+  times:{name:'How many times',int:true,min:0,max:1000},
+};
+for(const [k,a] of [['x1','X'],['z1','Z'],['x2','X'],['z2','Z']])FIELDS[k]={name:(k[1]==='1'?'From ':'To ')+a,int:true,down:true,min:-30000,max:30000,tip:'Block position'};
+for(const k of ['y1','y2'])FIELDS[k]={name:(k[1]==='1'?'From ':'To ')+'Y',int:true,down:true,min:-1000,max:10000,tip:'Block height. With the ground at 0, 0 is the first block above it and -1 is the grass'};
+
+/* ---- turning blocks into a test ---- */
+let dice=Math.random,bent=null;            // bent: numbers that math pushed past their limit, found while the preview is made
+/* makes a function that works out one number each time it is needed */
+function reader(b,k,scope,errs){
+  const f=FIELDS[k],m=Maths.parse(b.p[k]);
+  if(!m)return()=>f.min;
+  for(const v of m.vars)if(!scope.includes(v))errs.push({id:b.id,k,msg:`“${v}” only works inside a Repeat block that counts ${v}. Fix the yellow number.`});
+  let told=false;
+  return env=>{
+    let v=m.value(env,dice);
+    if(Number.isNaN(v)||v===undefined){if(!told&&!errs.length){told=true;errs.push({id:b.id,k,msg:'The math in the yellow number has no answer. Check it for dividing by 0 or the root of a minus number.'})}v=0}
+    if(f.mid&&!m.exact)v+=.5;
+    if(f.int)v=f.down?Math.floor(v):Math.round(v);
+    const w=Math.min(f.max,Math.max(f.min,v))+0;
+    if(bent&&w!==v&&m.vars.size&&k!=='n'&&k!=='times'&&!bent.some(q=>q.id===b.id&&q.k===k)){         // 0 or less TNT, or 0 rounds, just means none
+      const at=[...m.vars].map(q=>`${q} is ${env[q]}`).join(' and '),was=Math.round(v*100)/100;
+      bent.push({id:b.id,k,msg:k==='fuse'?v<1?`When ${at}, the fuse is ${was}, so that TNT blows up right away. Check the “${b.p[k].trim()}” in Fuse.`:`When ${at}, the fuse is ${was}. The highest is ${w}.`:`When ${at}, ${f.name} is ${was}. It stops at ${w}.`});
+    }
+    return w;
+  };
+}
+function program(list,scope,errs){
+  return list.filter(b=>b.type!=='start').map(b=>{
+    const p=b.p,R=k=>reader(b,k,scope,errs),o={type:b.type,id:b.id};
+    switch(b.type){
+      case 'repeat': return{...o,n:R('times'),v:p.v,kids:program(b.kids,[...scope,p.v],errs)};
+      case 'wait': return{...o,ticks:R('ticks')};
+      case 'until': return{...o,what:p.what};
+      case 'freeze': return o;
+      case 'push': return{...o,who:p.who,mx:R('mx'),my:R('my'),mz:R('mz')};
+      case 'stop': return{...o,who:p.who};
+      case 'box': return{...o,on:p.act==='place',hollow:p.form==='hollow',block:Sim.ID[p.block],x:R('x1'),y:R('y1'),z:R('z1'),x2:R('x2'),y2:R('y2'),z2:R('z2')};
+      case 'target': return{...o,x:R('x'),z:R('z'),r:R('r')};
+    }
+    const t={...o,cx:p.cx,cy:p.cy,cz:p.cz,grav:p.grav};
+    for(const k of ['n','x','y','z','fuse','mx','my','mz','power',...b.type==='ring'?['r','out']:b.type==='stack'?['gap','step']:[]])t[k]=R(k);
+    return t;
+  });
+}
+const hatted=s=>s.blocks[0].type==='start';
+function compileStacks(stacks){
+  const errs=[],scripts=stacks.filter(hatted).sort((a,c)=>a.y-c.y||a.x-c.x).map(s=>{                 // the highest script runs first, so the order is what you see
+    const p=program(s.blocks,[],errs);
+    while(p.length&&(p[p.length-1].type==='wait'||p[p.length-1].type==='until'))p.pop();      // nothing left to wait for
+    return p;
+  });
+  return{scripts,errs};
+}
+
+/* ---- one finished tick, packed small so it can be sent to the page ----
+   had: how many TNT and blasts the page knows already. speeds: also send speeds (only needed for checks) */
+function packTick(T,had,speeds){
+  const a=T.act,n=a.length,id=new Int32Array(n),fuse=new Int32Array(n),pos=new Float64Array(n*3),vel=speeds?new Float64Array(n*3):null;
+  for(let i=0,j=0;i<n;i++,j+=3){const t=a[i];id[i]=t.id;fuse[i]=t.fuse;pos[j]=t.x;pos[j+1]=t.y;pos[j+2]=t.z;if(vel){vel[j]=t.vx;vel[j+1]=t.vy;vel[j+2]=t.vz}}
+  const m=T.tnt.length-had.tnt,start=new Float64Array(m*3),src=[];
+  for(let i=0;i<m;i++){const t=T.tnt[had.tnt+i];start[i*3]=t.px;start[i*3+1]=t.py;start[i*3+2]=t.pz;const l=src[src.length-1];if(l&&l[0]===t.src)l[1]++;else src.push([t.src,1])}
+  const q=T.blasts.length-had.blasts,blasts=new Float64Array(q*7);
+  for(let i=0;i<q;i++)blasts.set([(T.blasts[had.blasts+i]).x,T.blasts[had.blasts+i].y,T.blasts[had.blasts+i].z,T.blasts[had.blasts+i].id,T.blasts[had.blasts+i].power,T.blasts[had.blasts+i].air?1:0,T.blasts[had.blasts+i].broke],i*7);
+  had.tnt+=m;had.blasts+=q;
+  return{time:T.time,n,id,fuse,pos,vel,start,src,blasts,log:Int32Array.from(T.world.log),broken:T.broken,deepest:T.deepest,lit:T.lit,fastest:T.fastest,highest:T.highest,
+    targets:T.targets.map(g=>({x:g.x,z:g.z,r:g.r,id:g.id,hits:g.hits})),placed:T.world.placed,full:T.full,boxFull:T.boxFull,tooBig:T.tooBig,freeze:T.freeze,done:T.done};
+}
+/* The background engine. It works ahead of what you see, but not further than it is told to.
+   Long ticks are done in parts, so it can tell how far it is and can be stopped at any moment. */
+function backgroundEngine(){
+  let T=null,run=0,upto=0,had=null,queued=false;const next=new MessageChannel();
+  const rest=()=>postMessage({rest:run}),later=()=>{if(!queued){queued=true;next.port1.postMessage(0)}};
+  const work=()=>{
+    if(!T)return;
+    if(!T.busy){if(T.time>=upto)return rest();T.start()}
+    if(!T.work(performance.now()+50)){postMessage({run,part:T.next/T.act.length});return later()}
+    const p=packTick(T,had);if(p.done)T=null;
+    postMessage({run,p},[p.id.buffer,p.fuse.buffer,p.pos.buffer,p.start.buffer,p.blasts.buffer,p.log.buffer]);
+    if(T)later();else rest();
+  };
+  next.port2.onmessage=()=>{queued=false;work()};
+  onmessage=e=>{
+    const m=e.data;
+    if(m.go){run=m.go;upto=m.upto;had={tnt:0,blasts:0};T=new Sim.Test(compileStacks(m.stacks).scripts,{...m.rules,seed:m.seed,paths:false});later()}
+    else if(m.upto){upto=m.upto;later()}
+    else if(m.stop){T=null;rest()}
+  };
+  /* a small practice nuke, so the browser has the engine ready when the first real test starts */
+  setTimeout(()=>{
+    if(T)return;const K=v=>()=>v,sp=(n,f,c)=>({type:'spawn',id:'a',n:K(n),x:K(.5),y:K(12),z:K(.5),fuse:K(f),cx:c,cy:false,cz:c,mx:K(0),my:K(0),mz:K(0),power:K(4),grav:true});
+    const t=new Sim.Test([[{type:'repeat',n:K(3),v:'i',kids:[sp(24,40,false),sp(1,20,true)]}]],{seed:1,paths:false}),h={tnt:0,blasts:0};while(!t.done){t.tick();packTick(t,h)}
+  },60);
+}
+</script>
+
 <script>
 /* Textures from Minecraft 26.3. */
 const TEX={
@@ -1025,28 +1149,6 @@ const saveOpt=()=>{try{localStorage.setItem('tnt-tester-settings',JSON.stringify
 document.documentElement.dataset.theme=opt.theme==='light'?'light':'dark';
 const SIZE={small:.85,normal:1,large:1.2},zoomOf=()=>SIZE[opt.size]||1;      // how big blocks are drawn in the workspace
 
-/* ---- every number a block can have ---- */
-const MID='Whole numbers use the middle of the block, like /summon. Add a decimal point for an exact spot';
-const FIELDS={
-  n:{name:'How many TNT',int:true,min:0,max:12000},
-  x:{name:'X',min:-30000,max:30000,mid:true,tip:MID},
-  y:{name:'Y',min:-1000,max:10000,tip:'Height. The ground is at 0, unless you change it in Settings'},
-  z:{name:'Z',min:-30000,max:30000,mid:true,tip:MID},
-  fuse:{name:'Fuse in ticks',int:true,min:1,max:32767,tip:'80 is normal TNT. 20 ticks is 1 second'},
-  mx:{name:'Motion X',min:-100,max:100,tip:'Blocks per tick. 1 is 20 blocks per second'},
-  my:{name:'Motion Y',min:-100,max:100,tip:'Blocks per tick. Minus goes down'},
-  mz:{name:'Motion Z',min:-100,max:100,tip:'Blocks per tick. 1 is 20 blocks per second'},
-  power:{name:'Blast power',min:0,max:50,tip:'4 is normal TNT. It pushes TNT up to 2 x this many blocks away. 0 pushes nothing'},
-  r:{name:'Radius',min:0,max:1000,tip:'In blocks'},
-  out:{name:'Speed outwards',min:-100,max:100,tip:'Blocks per tick away from the middle. Minus goes inwards'},
-  gap:{name:'Gap',min:-100,max:100,tip:'Blocks between each TNT, going up. Minus goes down'},
-  step:{name:'Fuse step',int:true,min:-1000,max:1000,tip:'How many more ticks of fuse each TNT gets than the one before'},
-  ticks:{name:'Ticks to wait',int:true,min:1,max:100000,tip:'20 ticks is 1 second'},
-  times:{name:'How many times',int:true,min:0,max:1000},
-};
-for(const [k,a] of [['x1','X'],['z1','Z'],['x2','X'],['z2','Z']])FIELDS[k]={name:(k[1]==='1'?'From ':'To ')+a,int:true,down:true,min:-30000,max:30000,tip:'Block position'};
-for(const k of ['y1','y2'])FIELDS[k]={name:(k[1]==='1'?'From ':'To ')+'Y',int:true,down:true,min:-1000,max:10000,tip:'Block height. With the ground at 0, 0 is the first block above it and -1 is the grass'};
-
 /* ---- choices ---- */
 const PICKS={
   what:{name:'Wait until',list:{blast:'something explodes',land:'all TNT has landed',gone:'all TNT is gone'}},
@@ -1109,7 +1211,6 @@ const newBlock=(type,p)=>{const b={id:'b'+uid++,type,p:{...KINDS[type].make(),..
 const newStack=(x,y,blocks)=>({id:'s'+uid++,x,y,blocks});
 const starter=()=>({stacks:[newStack(36,36,[newBlock('start'),newBlock('spawn')])]});
 const clone=b=>{const c=newBlock(b.type,b.p);if(b.kids)c.kids=b.kids.map(clone);return c};
-const hatted=s=>s.blocks[0].type==='start';
 function find(id,from=state){
   const look=(list,s,up)=>{for(let i=0;i<list.length;i++){const b=list[i];if(b.id===id)return{s,list,i,b,up};if(b.kids){const f=look(b.kids,s,[...up,b]);if(f)return f}}return null};
   for(const s of from.stacks){const f=look(s.blocks,s,[]);if(f)return f}
@@ -1497,53 +1598,7 @@ $('#undo').onclick=()=>travel(past,future);
 $('#redo').onclick=()=>travel(future,past);
 $('#centre').onclick=centreBlocks;
 
-/* ---- turning blocks into a test ---- */
-let dice=Math.random,bent=null;            // bent: numbers that math pushed past their limit, found while the preview is made
-/* makes a function that works out one number each time it is needed */
-function reader(b,k,scope,errs){
-  const f=FIELDS[k],m=Maths.parse(b.p[k]);
-  if(!m)return()=>f.min;
-  for(const v of m.vars)if(!scope.includes(v))errs.push({id:b.id,k,msg:`“${v}” only works inside a Repeat block that counts ${v}. Fix the yellow number.`});
-  let told=false;
-  return env=>{
-    let v=m.value(env,dice);
-    if(Number.isNaN(v)||v===undefined){if(!told&&!errs.length){told=true;errs.push({id:b.id,k,msg:'The math in the yellow number has no answer. Check it for dividing by 0 or the root of a minus number.'})}v=0}
-    if(f.mid&&!m.exact)v+=.5;
-    if(f.int)v=f.down?Math.floor(v):Math.round(v);
-    const w=Math.min(f.max,Math.max(f.min,v))+0;
-    if(bent&&w!==v&&m.vars.size&&k!=='n'&&k!=='times'&&!bent.some(q=>q.id===b.id&&q.k===k)){         // 0 or less TNT, or 0 rounds, just means none
-      const at=[...m.vars].map(q=>`${q} is ${env[q]}`).join(' and '),was=Math.round(v*100)/100;
-      bent.push({id:b.id,k,msg:k==='fuse'?v<1?`When ${at}, the fuse is ${was}, so that TNT blows up right away. Check the “${b.p[k].trim()}” in Fuse.`:`When ${at}, the fuse is ${was}. The highest is ${w}.`:`When ${at}, ${f.name} is ${was}. It stops at ${w}.`});
-    }
-    return w;
-  };
-}
-function program(list,scope,errs){
-  return list.filter(b=>b.type!=='start').map(b=>{
-    const p=b.p,R=k=>reader(b,k,scope,errs),o={type:b.type,id:b.id};
-    switch(b.type){
-      case 'repeat': return{...o,n:R('times'),v:p.v,kids:program(b.kids,[...scope,p.v],errs)};
-      case 'wait': return{...o,ticks:R('ticks')};
-      case 'until': return{...o,what:p.what};
-      case 'freeze': return o;
-      case 'push': return{...o,who:p.who,mx:R('mx'),my:R('my'),mz:R('mz')};
-      case 'stop': return{...o,who:p.who};
-      case 'box': return{...o,on:p.act==='place',hollow:p.form==='hollow',block:Sim.ID[p.block],x:R('x1'),y:R('y1'),z:R('z1'),x2:R('x2'),y2:R('y2'),z2:R('z2')};
-      case 'target': return{...o,x:R('x'),z:R('z'),r:R('r')};
-    }
-    const t={...o,cx:p.cx,cy:p.cy,cz:p.cz,grav:p.grav};
-    for(const k of ['n','x','y','z','fuse','mx','my','mz','power',...b.type==='ring'?['r','out']:b.type==='stack'?['gap','step']:[]])t[k]=R(k);
-    return t;
-  });
-}
-function compile(){
-  const errs=[],scripts=state.stacks.filter(hatted).sort((a,c)=>a.y-c.y||a.x-c.x).map(s=>{                 // the highest script runs first, so the order is what you see
-    const p=program(s.blocks,[],errs);
-    while(p.length&&(p[p.length-1].type==='wait'||p[p.length-1].type==='until'))p.pop();      // nothing left to wait for
-    return p;
-  });
-  return{scripts,errs};
-}
+const compile=()=>compileStacks(state.stacks);
 
 /* ---- your own examples, kept in this browser ---- */
 const mine=$('#mine'),MINE='tnt-tester-examples';
@@ -1621,7 +1676,7 @@ const PAD=18,near3=new Uint8Array(PAD**3),QUAD=new ArrayBuffer(12*4*12300),q16=n
 const at3=(x,y,z)=>near3[((y+1)*PAD+z+1)*PAD+x+1];
 /* each side: the way it faces, then the two directions along it (right, up as you look at it) */
 const SIDES=[[0,1,0, 1,0,0, 0,0,-1],[0,-1,0, 1,0,0, 0,0,1],[0,0,-1, -1,0,0, 0,1,0],[0,0,1, 1,0,0, 0,1,0],[1,0,0, 0,0,-1, 0,1,0],[-1,0,0, 0,0,1, 0,1,0]],SHADE=[1,.5,.8,.8,.6,.6],SIDE=SIDES.map(S=>{const r=S.slice(3,6),u=S.slice(6,9);return{r,u,ri:r.findIndex(v=>v),ui:u.findIndex(v=>v),far:[0,1,2].map(i=>S[i]>0||r[i]<0||u[i]<0)}}),DIM=[.42,.62,.81,1];
-function meshPiece(w,sx,sy,sz){
+function meshPiece(w,sx,sy,sz,bx=0,by=0,bz=0){
   /* the piece and the edges of its 26 neighbours */
   let any=false,open=false,i=0;
   for(let y=-1;y<17;y++){
@@ -1639,7 +1694,7 @@ function meshPiece(w,sx,sy,sz){
   /* one flat side: corner, two edges (in sixteenths of a block), picture, brightness of its 4 corners */
   const quad=(x,y,z,rx,ry,rz,ux,uy,uz,u0,v0,u1,v1,pic,l0,l1,l2,l3,side)=>{
     if(n>=12290)return;const c=[[0,0,u0,v1,l0],[1,0,u1,v1,l1],[1,1,u1,v0,l2],[0,1,u0,v0,l3]],s=l0+l2>=l1+l3?0:1;       // turn the split so shadows look right
-    for(let i=0;i<4;i++){const [a,b,u,v,l]=c[i+s&3],p=(n*4+i)*6,q=(n*4+i)*12+6;q16[p]=x+rx*a+ux*b;q16[p+1]=y+ry*a+uy*b;q16[p+2]=z+rz*a+uz*b;q8[q]=u;q8[q+1]=v;q8[q+2]=pic;q8[q+3]=Math.round(l*255);q8[q+4]=side}
+    for(let i=0;i<4;i++){const [a,b,u,v,l]=c[i+s&3],p=(n*4+i)*6,q=(n*4+i)*12+6;q16[p]=bx+x+rx*a+ux*b;q16[p+1]=by+y+ry*a+uy*b;q16[p+2]=bz+z+rz*a+uz*b;q8[q]=u;q8[q+1]=v;q8[q+2]=pic;q8[q+3]=Math.round(l*255);q8[q+4]=side}
     n++;
   };
   const cube=(x,y,z,id)=>{
@@ -1670,17 +1725,36 @@ function meshPiece(w,sx,sy,sz){
 }
 
 /* ---- the scene: which world is shown and what is still to be drawn again ---- */
-const scene={world:null,piece:new Map(),dirty:new Set(),area:new Map(),mask:null,mx:0,mz:0,maskNew:true,sorted:0};
+const scene={world:null,piece:new Map(),region:new Map(),stale:new Set(),dirty:new Set(),area:new Map(),mask:null,mx:0,mz:0,maskNew:true,sorted:0};
 const MASK=512;
 function showWorld(w){
   if(scene.world===w)return;
-  if(gl)for(const p of scene.piece.values())dropPiece(p);
-  scene.piece.clear();scene.dirty.clear();scene.area.clear();scene.world=w;scene.mask=new Uint8Array(MASK*MASK);scene.maskNew=true;scene.mx=scene.mz=null;
+  if(gl)for(const r of scene.region.values())dropRegion(r);
+  scene.piece.clear();scene.region.clear();scene.stale.clear();scene.dirty.clear();scene.area.clear();scene.world=w;scene.mask=new Uint8Array(MASK*MASK);scene.maskNew=true;scene.mx=scene.mz=null;
   if(!w.touched){w.touched=new Set();for(const k of w.map.keys()){const [x,y,z]=Sim.World.where(k);for(const [a,b,c] of [[0,0,0],[15,15,15]])w.touch(x*16+a,y*16+b,z*16+c)}}
   else for(const k of w.map.keys())w.touched.add(k);
   redraw();
 }
-const dropPiece=p=>{if(p.vao){gl.deleteVertexArray(p.vao);gl.deleteBuffer(p.vbo)}};
+const dropRegion=r=>{if(r.vao){gl.deleteVertexArray(r.vao);gl.deleteBuffer(r.vbo);r.vao=null}};
+/* joins the triangles of all pieces in an area into one buffer: solid blocks first, glass-like ones last */
+function joinRegion(r,now){
+  r.built=now;let n=0,solid=0,lo=1e9,hi=-1e9;for(const p of r.parts.values()){n+=p.n;solid+=p.solid;lo=Math.min(lo,p.y);hi=Math.max(hi,p.y)}
+  for(const [i] of r.cuts)scene.mask[i]=255;if(r.cuts.length){scene.maskNew=true;r.cuts.length=0}       // its ground is drawn now, so cut it out of the flat square
+  r.n=n;r.solid=solid;if(!n){dropRegion(r);if(!r.parts.size)scene.region.delete(r.k);return}
+  const a=new Uint8Array(n*48);let s=0,l=solid*48;
+  for(const p of r.parts.values()){const k=p.solid*48;a.set(k===p.data.length?p.data:p.data.subarray(0,k),s);s+=k;if(p.n>p.solid){a.set(p.data.subarray(k),l);l+=p.data.length-k}}
+  r.mid=(lo+hi+1)*8;r.size=Math.hypot(32,32,(hi-lo+1)*8);
+  if(G.quadRoom<n){                                          // the list of corners is shared by all areas
+    G.quadRoom=n*2;const q=new Uint32Array(G.quadRoom*6);for(let i=0;i<G.quadRoom;i++){const c=i*4,d=i*6;q[d]=c;q[d+1]=c+1;q[d+2]=c+2;q[d+3]=c;q[d+4]=c+2;q[d+5]=c+3}
+    gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.quads);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,q,gl.STATIC_DRAW);
+  }
+  if(!r.vao){
+    r.vao=gl.createVertexArray();r.vbo=gl.createBuffer();gl.bindVertexArray(r.vao);gl.bindBuffer(gl.ARRAY_BUFFER,r.vbo);
+    gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.UNSIGNED_SHORT,false,12,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,false,12,6);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,1,gl.UNSIGNED_BYTE,false,12,10);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.quads);gl.bindVertexArray(null);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,r.vbo);gl.bufferData(gl.ARRAY_BUFFER,a,gl.DYNAMIC_DRAW);
+}
 const pieceKey=(x,y,z)=>((x+524288)*1048576+z+524288)*4096+y+2048;
 /* makes new triangles for pieces that changed, for a few milliseconds at a time */
 function updateScene(ms){
@@ -1692,7 +1766,7 @@ function updateScene(ms){
     }
     w.touched.clear();fresh=true;
   }
-  if(!scene.dirty.size)return;
+  if(!scene.dirty.size&&!scene.stale.size)return;
   /* with a lot to do, start with what the camera looks at */
   if(scene.dirty.size>40&&(fresh||performance.now()-scene.sorted>400)){
     const a=cam.t[0]/16-.5,b=cam.t[1]/16-.5,c=cam.t[2]/16-.5,far=[];for(const k of scene.dirty){const [x,y,z]=Sim.World.where(k);far.push([(x-a)**2+(z-c)**2+(y-b)**2*.25,k])}
@@ -1700,17 +1774,16 @@ function updateScene(ms){
   }
   const until=performance.now()+ms;
   for(const k of scene.dirty){
-    scene.dirty.delete(k);const [x,y,z]=Sim.World.where(k),old=scene.piece.get(k);if(old)dropPiece(old);
-    const m=meshPiece(w,x,y,z);
-    if(m){const p={x,y,z,n:m.n,solid:m.solid,vao:gl.createVertexArray(),vbo:gl.createBuffer()};gl.bindVertexArray(p.vao);gl.bindBuffer(gl.ARRAY_BUFFER,p.vbo);gl.bufferData(gl.ARRAY_BUFFER,m.data,gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.UNSIGNED_SHORT,false,12,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,false,12,6);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,1,gl.UNSIGNED_BYTE,false,12,10);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.quads);gl.bindVertexArray(null);scene.piece.set(k,p)}
-    else scene.piece.delete(k);
-    if(y===w.top-1>>4){                     // its ground is drawn now, so cut it out of the flat square
-      const c=x+','+z;if(scene.area.get(c)===false){scene.area.set(c,true);if(scene.mx===null){scene.mx=x-MASK/2;scene.mz=z-MASK/2}const a=x-scene.mx,b=z-scene.mz;if(a>=0&&b>=0&&a<MASK&&b<MASK){scene.mask[b*MASK+a]=255;scene.maskNew=true}}
+    scene.dirty.delete(k);const [x,y,z]=Sim.World.where(k),rk=(x>>2)+','+(z>>2),y0=w.min>>4;let r=scene.region.get(rk);
+    const m=meshPiece(w,x,y,z,(x&3)*256,(y-y0)*256,(z&3)*256),ground=y===w.top-1>>4;
+    if(m){if(!r)scene.region.set(rk,r={k:rk,x:x>>2,z:z>>2,y0,parts:new Map(),cuts:[],n:0,solid:0,built:0,vao:null});const p={x,y,z,n:m.n,solid:m.solid,data:m.data};scene.piece.set(k,p);r.parts.set(k,p);scene.stale.add(r)}
+    else{scene.piece.delete(k);if(r?.parts.delete(k))scene.stale.add(r)}
+    if(ground){
+      const c=x+','+z;if(scene.area.get(c)===false){scene.area.set(c,true);if(scene.mx===null){scene.mx=x-MASK/2;scene.mz=z-MASK/2}const a=x-scene.mx,b=z-scene.mz;if(a>=0&&b>=0&&a<MASK&&b<MASK){const i=b*MASK+a;if(r){r.cuts.push([i]);scene.stale.add(r)}else{scene.mask[i]=255;scene.maskNew=true}}}
     }
     if(performance.now()>until)break;
   }
+  const now=performance.now();let some=0;for(const r of scene.stale)if(!scene.dirty.size||now-r.built>120){scene.stale.delete(r);joinRegion(r,now);if(++some>=8||performance.now()>until+3)break}
   redraw();
 }
 function setupTerrain(){
@@ -1721,7 +1794,7 @@ function setupTerrain(){
      if(t<.5&&kind.z>.5&&glass<.5){vec2 g=p.xz+cell.xz,d=fwidth(g);vec2 e=abs(fract(g-.5)-.5)/d;float k=(1.-min(min(e.x,e.y),1.))*clamp(1.-max(d.x,d.y)*5.,0.,1.);q=f?q+.085*k:q*(1.-.22*k);}
      q*=l;float z=length(p.xz);o=vec4(mix(q,low,smoothstep(fog.x,fog.y,z)),glass>.5?max(c.a*.86,.35):thin);}`);
   T.pic=texArray(LAYERS,true);
-  G.quads=gl.createBuffer();gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.quads);const i=new Uint16Array(12300*6);for(let q=0;q<12300;q++)i.set([0,1,2,0,2,3].map(v=>q*4+v),q*6);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,i,gl.STATIC_DRAW);
+  G.quads=gl.createBuffer();G.quadRoom=0;
   T.mask=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,T.mask);for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
   scene.maskNew=true;
 }
@@ -1731,22 +1804,22 @@ function sendMask(){
 }
 /* draws the pieces you can see; glass-like blocks come last */
 function drawPieces(E,sky,fog,late,thin=1){
-  if(!scene.piece.size)return;
+  if(!scene.region.size)return;
   const u=P.piece.u;gl.useProgram(P.piece.p);gl.uniformMatrix4fv(u.m,false,VP);gl.uniform3fv(u.low,sky.low);gl.uniform3f(u.kind,sky.light,sky.bare,opt.grid?1:0);gl.uniform2f(u.fog,fog[0],fog[1]);gl.uniform1f(u.glass,late?1:0);gl.uniform1f(u.thin,thin);
   gl.uniform3f(u.cell,E[0]-Math.floor(E[0]),opt.top-E[1],E[2]-Math.floor(E[2]));gl.uniform1f(u.floor0,FACE[scene.world.lay[127]][0]);gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.pic);
   const f=B.f,wide=Math.hypot(Math.tan(fov()/2)*Math.max(1,W/H),Math.tan(fov()/2))+.05;
-  for(const p of scene.piece.values()){
-    const n=late?p.n-p.solid:p.solid;if(!n)continue;
-    const x=p.x*16-E[0],y=p.y*16-E[1],z=p.z*16-E[2],a=x+8,b=y+8,c=z+8,d=a*f[0]+b*f[1]+c*f[2];
-    if(d<-14||Math.sqrt(Math.max(0,a*a+b*b+c*c-d*d))>Math.max(0,d)*wide+28)continue;          // not in view
-    gl.uniform3f(u.off,x,y,z);gl.bindVertexArray(p.vao);gl.drawElements(gl.TRIANGLES,n*6,gl.UNSIGNED_SHORT,late?p.solid*12:0);
+  for(const r of scene.region.values()){
+    const n=late?r.n-r.solid:r.solid;if(!r.vao||n<=0)continue;
+    const x=r.x*64-E[0],y=r.y0*16-E[1],z=r.z*64-E[2],a=x+32,b=r.mid-E[1],c=z+32,d=a*f[0]+b*f[1]+c*f[2],s=r.size;
+    if(d<-s||Math.sqrt(Math.max(0,a*a+b*b+c*c-d*d))>Math.max(0,d)*wide+s*2)continue;          // not in view
+    gl.uniform3f(u.off,x,y,z);gl.bindVertexArray(r.vao);gl.drawElements(gl.TRIANGLES,n*6,gl.UNSIGNED_INT,late?r.solid*24:0);
   }
   gl.bindVertexArray(null);
 }
 
 /* ============================================================ the test world */
 const view=$('#view'),glc=$('#gl'),tagc=$('#tags'),tg=tagc.getContext('2d');
-const gl=glc.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:false});
+const gl=glc.getContext('webgl2',{antialias:(devicePixelRatio||1)<2,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
 
 /* ---- small matrix helpers (column major) ---- */
 const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o};
@@ -1759,6 +1832,15 @@ const FAR=60000,fov=()=>Math.min(100,Math.max(20,opt.fov))*Math.PI/180;
 /* the camera glides from where it is to "to"; soft is how quickly */
 const cam={yaw:.5,pitch:.36,dist:6.8,t:[.5,.85,.5],to:{yaw:.5,pitch:.36,dist:6.8,t:[.5,.85,.5]},soft:20,moving:false,vel:[0,0,0],free:false,hold:false,mid:null,count:0,slip:[0,0,0]};
 let dirty=true;const redraw=()=>{dirty=true};
+/* Picture quality: when frames take too long, draw fewer pixels. If that does not help, go back and leave it. */
+const quality={q:1,was:1,sum:0,n:0,before:0,trial:false,fixed:false};
+function watchFrames(ms){
+  const s=quality;if(s.fixed||ms>250)return;s.sum+=ms;if(++s.n<36)return;
+  const avg=s.sum/s.n;s.sum=s.n=0;
+  if(s.trial){s.trial=false;if(avg>s.before*.93){s.q=s.was;s.fixed=true}}
+  else if(avg>23&&Math.min(2,devicePixelRatio||1)*s.q>1.01){s.was=s.q;s.before=avg;s.q*=.75;s.trial=true}
+}
+const CALM=matchMedia('(pointer:coarse)').matches;       // a phone or tablet: a bit less smoke
 
 let P={};           // shader programs
 /* sky at the top, sky at the horizon, how bright the ground is, ground without grass, stars */
@@ -1792,7 +1874,7 @@ function drawInst(g,arr){
 
 let G={},T={},img={},glyph=[],glLost=false;
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();glLost=true});
-glc.addEventListener('webglcontextrestored',()=>{setupGL();pathsFor=marksFor=null;const w=scene.world;scene.world=null;scene.piece.clear();if(w)showWorld(w);glLost=false;redraw()});
+glc.addEventListener('webglcontextrestored',()=>{setupGL();pathsFor=marksFor=null;crowd.key='';const w=scene.world;scene.world=null;scene.piece.clear();scene.region.clear();if(w)showWorld(w);glLost=false;redraw()});
 const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
 const pixels=i=>{const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0);return x.getImageData(0,0,i.width,i.height)};
 function texArray(imgs,mip){
@@ -1831,14 +1913,17 @@ function setupGL(){
      vec3 c=mix(texture(t,vec3(p,layer)).rgb*kind.x,vec3(.125,.133,.153),kind.y);
      vec2 g=abs(fract(p-.5)-.5)/d;float l=(1.-min(min(g.x,g.y),1.))*clamp(1.-max(d.x,d.y)*5.,0.,1.);l*=kind.z;c=mix(c*(1.-.22*l),c+.085*l,kind.y);
      float z=length(w.xz-eye.xz);o=vec4(mix(c,low,smoothstep(fog.x,fog.y,z)),thin);}`);
-  P.tnt=prog(`layout(location=0) in vec3 a;layout(location=1) in vec3 uv;layout(location=2) in vec3 n;layout(location=3) in vec4 i;layout(location=4) in vec2 k;
-    uniform mat4 m;out vec3 v;out float s;out vec2 h;
-    void main(){v=uv;h=k;vec3 A=normalize(vec3(.2,1,-.7)),B=normalize(vec3(-.2,1,.7));s=min(1.,(max(0.,dot(A,n))+max(0.,dot(B,n)))*.6+.4);
-     gl_Position=m*vec4(i.xyz+vec3(0,.5,0)+a*i.w,1);}`,
-   `in vec3 v;in float s;in vec2 h;uniform sampler2DArray t;out vec4 o;void main(){vec3 c=texture(t,v,-.6).rgb*s;o=vec4(mix(c,vec3(1),h.x*.75),h.y);}`);
+  P.tnt=prog(`layout(location=0) in vec3 a;layout(location=1) in vec3 uv;layout(location=2) in vec3 n;layout(location=3) in vec4 i;layout(location=4) in vec4 j;
+    uniform mat4 m;uniform vec3 off;uniform float k,live,tiny;out vec3 v;out float s,h,far;
+    void main(){v=uv;vec3 A=normalize(vec3(.2,1,-.7)),B=normalize(vec3(-.2,1,.7));s=min(1.,(max(0.,dot(A,n))+max(0.,dot(B,n)))*.6+.4);
+     vec3 c=mix(i.xyz,j.xyz,k)+off;c.y+=.5;float f=i.w-k+1.,z=.998;h=0.;
+     if(live>.5){float g=clamp(1.-f/10.,0.,1.);g*=g;g*=g;z=1.+g*.3;h=f>=0.&&mod(floor(f/5.),2.)<.5?1.:0.;}
+     float d=(m*vec4(c,1)).w,b=max(z,d*tiny);far=clamp((b/z-1.)*2.,0.,1.);gl_Position=m*vec4(c+a*b+vec3(0,sign(a.y)*j.w,0),1);}`,
+   `in vec3 v;in float s,h,far;uniform sampler2DArray t;out vec4 o;void main(){vec3 c=mix(texture(t,v,-.6).rgb*s,vec3(.86,.18,.10)*(.45+.55*s),far);o=vec4(mix(c,vec3(1),h*mix(.75,.95,far)),1);}`);
   P.flat=prog(`layout(location=0) in vec2 a;layout(location=1) in vec3 i;uniform mat4 m;out vec2 v;void main(){v=a+.5;gl_Position=m*vec4(i.x+a.x,i.y+.006,i.z+a.y,1);gl_Position.z-=.0005*gl_Position.w;}`,
    `in vec2 v;uniform sampler2DArray t;out vec4 o;void main(){o=vec4(texture(t,vec3(v,4)).rgb,1);}`);
-  P.shadow=prog(`layout(location=0) in vec2 a;layout(location=1) in vec4 i;uniform mat4 m;out vec2 v;out float k;void main(){v=a*2.;k=i.w;gl_Position=m*vec4(i.x+a.x,i.y+.004,i.z+a.y,1);gl_Position.z-=.0004*gl_Position.w;}`,
+  P.shadow=prog(`layout(location=0) in vec2 a;layout(location=1) in vec4 i;layout(location=2) in vec3 j;uniform mat4 m;uniform vec3 off;uniform float t;out vec2 v;out float k;
+    void main(){v=a*2.;vec3 c=mix(i.xyz,j,t);k=(1.-(c.y-i.w)*.5)*.5;if(k<=0.||c.y<i.w-.3){gl_Position=vec4(2,2,2,1);return;}gl_Position=m*vec4(c.x+off.x+a.x,i.w+off.y+.004,c.z+off.z+a.y,1);gl_Position.z-=.0004*gl_Position.w;}`,
    `in vec2 v;in float k;out vec4 o;void main(){o=vec4(0,0,0,k*smoothstep(1.,.35,length(v)));}`);
   P.line=prog(`layout(location=0) in vec2 a;layout(location=1) in vec3 p;layout(location=2) in vec3 q;layout(location=3) in vec4 c;uniform mat4 m;uniform vec3 r,off;out vec4 k;
     void main(){k=c;vec4 A=m*vec4(p+off,1),B=m*vec4(q+off,1);float n=.05;if(A.w<n&&B.w<n){gl_Position=vec4(2,2,2,1);return;}
@@ -1855,8 +1940,8 @@ function setupGL(){
       cube.push(...[0,1,2].map(i=>n[i]*.5+r[i]*(s-.5)+u[i]*(t-.5)),s,1-t,l,...n);
   G.none=gl.createVertexArray();
   G.ground=geo(quad,[2]);
-  G.tnt=geo(cube,[3,3,3],true,[4,2]);
-  G.shadow=geo(quad,[2],true,[4]);
+  G.tnt=geo(cube,[3,3,3],true,[4,4]);
+  G.shadow=geo(quad,[2],true,[4,3]);
   G.line=geo([0,-.5,1,-.5,1,.5,0,-.5,1,.5,0,.5],[2],true,[3,3,4]);
   G.smoke=geo(quad,[2],true,[4,2]);
   G.flat=geo(quad,[2],true,[3]);
@@ -1873,7 +1958,9 @@ function setupFont(){
   for(let c=0;c<128;c++){let w=0;const X=(c%16)*8,Y=(c>>4)*8;for(let x=0;x<8;x++)for(let y=0;y<8;y++)if(d[((Y+y)*128+X+x)*4+3]>40)w=x+1;glyph[c]=c===32?3:w}
 }
 const textW=s=>{let w=-1;for(const ch of s)w+=glyph[ch.charCodeAt(0)]+1;return w};
+let tagged=false;                         // is there anything on the layer with the numbers?
 function tag(s,cx,cy,px,bg){
+  tagged=true;
   const w=textW(s);let x=Math.round(cx-w*px/2);const y=Math.round(cy-8*px);
   if(bg){tg.fillStyle=bg;tg.fillRect(x-2*px,y-px,(w+4)*px,10*px)}
   for(const ch of s){const c=ch.charCodeAt(0),g=glyph[c];tg.drawImage(img.ascii,(c%16)*8,(c>>4)*8,g,8,x,y,g*px,8*px);x+=(g+1)*px}
@@ -1881,6 +1968,7 @@ function tag(s,cx,cy,px,bg){
 
 /* ---- the running test ---- */
 let test=null,mode='idle',rate=20,acc=0,puffs=[],bursts=[],hoverRow=0;
+let planNo=0;                            // counts every new preview
 let buried=0;                            // how many TNT start inside a block
 let plan=[],planWorld=new Sim.World(),planTargets=[],scriptsNow=[],edited=false;
 const rules=()=>({world:{ground:opt.ground,top:opt.top},breaks:opt.breaks,loaded:opt.loaded,halt:opt.halt});
@@ -1893,26 +1981,79 @@ function planChanged(live){
   const c=compile();let z=7;
   const dry=new Sim.Test(c.scripts,{dry:true,seed:7,...rules()});
   dice=()=>(z=(z*1103515245+12345)&0x7fffffff)/0x7fffffff;dry.time=1;bent=[];dry.script();dice=Math.random;const past=bent;bent=null;
-  plan=dry.tnt;if(dry.world.sig!==planWorld.sig)planWorld=dry.world;planTargets=dry.targets;buried=plan.reduce((n,t)=>n+Sim.SOLID[planWorld.get(Math.floor(t.x),Math.floor(t.y+.49),Math.floor(t.z))],0);scriptsNow=c.scripts;errors=c.errs;warns=past;
+  plan=dry.tnt;planNo++;if(dry.world.sig!==planWorld.sig)planWorld=dry.world;planTargets=dry.targets;buried=plan.reduce((n,t)=>n+Sim.SOLID[planWorld.get(Math.floor(t.x),Math.floor(t.y+.49),Math.floor(t.z))],0);scriptsNow=c.scripts;errors=c.errs;warns=past;
   markErrors();notes();rowsDirty=true;redraw();
   if(mode==='done')edited=true;
   if(!live||mode==='idle'&&!notice)say();
   if(!live&&!running())frameIfNeeded();
 }
-/* One tick. A big one is done in slices: then test.busy stays true and advance() goes on with it. */
+/* ---- the test as the page sees it ----
+   The engine works ahead on another processor core and sends finished ticks. This keeps the state of the tick that is
+   on the screen, so a tick that takes long to work out does not make the TNT stand still. */
+const MIDDLE=Math.fround(.98)*.0625,PATHS=400;                 // the middle of a blast is this far above the feet of the TNT
+class Play{
+  constructor(){Object.assign(this,{time:0,tnt:[],act:[],blasts:[],ticks:[],targets:[],broken:0,deepest:Infinity,lit:0,fastest:0,highest:-Infinity,placed:null,full:false,boxFull:false,tooBig:false,freeze:false,done:false})}
+  get live(){return this.act.length}
+  get world(){return local?.T.world}
+  take(p){
+    const time=this.time=p.time,tnt=this.tnt,before=this.act,act=this.act=new Array(p.n);let k=0;
+    for(const [src,c] of p.src)for(let i=0;i<c;i++,k+=3){const x=p.start[k],y=p.start[k+1],z=p.start[k+2],id=tnt.length+1;tnt.push({id,src,born:time,x,y,z,px:x,py:y,pz:z,vx:0,vy:0,vz:0,fuse:0,gone:false,at:0,path:id<=PATHS?[x,y,z]:null})}
+    for(let i=0,j=0;i<p.n;i++,j+=3){
+      const t=act[i]=tnt[p.id[i]-1];t.px=t.x;t.py=t.y;t.pz=t.z;t.x=p.pos[j];t.y=p.pos[j+1];t.z=p.pos[j+2];t.fuse=p.fuse[i];t.at=time;
+      if(p.vel){t.vx=p.vel[j];t.vy=p.vel[j+1];t.vz=p.vel[j+2]}if(t.path)t.path.push(t.x,t.y,t.z);
+    }
+    for(let i=0;i<p.blasts.length;i+=7){
+      const [x,y,z,id,power,air,broke]=p.blasts.subarray(i,i+7),t=tnt[id-1];this.blasts.push({x,y,z,tick:time,id,src:t.src,power,air:!!air,broke});
+      t.px=t.x;t.py=t.y;t.pz=t.z;t.x=x;t.y=y-MIDDLE;t.z=z;t.fuse=0;t.gone=true;if(t.path)t.path.push(t.x,t.y,t.z);
+    }
+    if(p.blasts.length)this.ticks.push(time);
+    for(const t of before)if(t.at!==time)t.gone=true;             // fell out of the world
+    for(const f of ['broken','deepest','lit','fastest','highest','targets','placed','full','boxFull','tooBig','freeze','done'])this[f]=p[f];
+  }
+}
+/* where finished ticks come from */
+let AHEAD=100,background=true;                 // how many ticks the engine may work ahead, and if it may use another core
+let engine=null,engineBusy=false,engineRun=0,runId=0,ready=[],local=null,job=null,asked=0,stepping=false,part=0,stuck=0;      // part: how much of a long tick is done; stuck: since when the picture waits for it
+/* the same engine on the page itself, for browsers that do not allow the other core. It works in small slices. */
+class Local{
+  constructor(j,speeds){this.T=new Sim.Test(compileStacks(j.stacks).scripts,{...j.rules,seed:j.seed,paths:false});this.had={tnt:0,blasts:0};this.speeds=speeds;this.over=false}
+  step(until){const T=this.T;if(this.over)return null;if(!T.busy)T.start();if(!T.work(until))return null;const p=packTick(T,this.had,this.speeds);this.over=p.done;return p}
+}
+function startEngine(){
+  try{
+    const code=$('#sim').textContent+$('#script').textContent+'\nbackgroundEngine();',url=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),w=engine=new Worker(url);engineBusy=false;
+    w.onmessage=e=>{if(w!==engine)return;const m=e.data;if(m.part!==undefined){if(m.run===runId)part=m.part}else if(m.rest!==undefined){if(m.rest===engineRun)engineBusy=false}else if(m.run===runId){ready.push(m.p);if(m.p.done)job.over=true;if(stepping||mode==='run')redraw()}};
+    w.onerror=e=>{e.preventDefault?.();if(w!==engine)return;engine=null;background=false;takeOver()};
+  }catch(e){engine=null;background=false}
+}
+/* the background engine failed: go on here, from the tick that is on the screen */
+function takeOver(){
+  if(!job||!test||local)return;ready=[];local=new Local(job);
+  while(local.T.time<test.time&&local.step(Infinity));
+}
+function startRun(){
+  runId++;ready=[];stepping=false;local=null;asked=AHEAD;part=stuck=0;
+  job={stacks:JSON.parse(JSON.stringify(state.stacks.filter(hatted))),rules:rules(),seed:Math.floor(Math.random()*2**47)};
+  if(background){if(!engine)startEngine();if(engine){engineBusy=true;engineRun=runId;engine.postMessage({go:runId,upto:asked,...job});return}}
+  local=new Local(job,AHEAD===0);
+}
+function stopRun(){runId++;ready=[];stepping=false;local=null;job=null;if(engine&&engineBusy)engine.postMessage({stop:1})}
+/* Shows the next tick, if it is finished. */
 function doTick(until=Infinity){
-  if(!test.busy){test.before=test.blasts.length;test.start()}
-  if(!test.work(until))return false;
-  const all=test.act,chance=all.length>40?40/all.length:1;
+  const p=ready.length?ready.shift():local?.step(until);if(!p)return false;
+  const from=test.blasts.length;test.take(p);
+  if(!local&&engine&&test.time+AHEAD>=asked+10){asked=test.time+AHEAD;if(!job.over){engineBusy=true;engine.postMessage({upto:asked})}}
+  const all=test.act,most=CALM?22:40,chance=all.length>most?most/all.length:1;
   for(const t of all)if(chance===1||Math.random()<chance)puff(t.x,t.y+.5,t.z);
-  blastSmoke(test.blasts.slice(test.before));
+  blastSmoke(test.blasts.slice(from));
   tickPuffs();
-  record();
+  record(p);
   if(test.done){mode='done';edited=false;acc=1;pacc=1;controls()}
   else if(test.freeze&&mode==='run'){mode='frozen';controls()}
   rowsDirty=true;redraw();return true;
 }
-const finishTick=()=>{if(test?.busy)doTick()};
+/* When the engine can hardly keep up, the test runs a little slower instead of stopping and starting. */
+const pace=()=>local||!engineBusy||ready.length>=8?1:.25+.75*ready.length/8;
 /* Smoke, with the numbers from the game's SmokeParticle. */
 function puff(x,y,z){
   const R=Math.random;let a=(R()*2-1)*.4,b=(R()*2-1)*.4,c=(R()*2-1)*.4;const s=(R()+R()+1)*.15/Math.hypot(a,b,c)*.4;
@@ -1942,12 +2083,12 @@ function begin(frozen){
   if(errors.length){say(errors[0].msg);return false}
   if(!plan.length){
     say(state.stacks.some(hatted)?'Nothing to test yet. Snap a Spawn TNT block under “When test starts”.':'Nothing to test yet. Add a “When test starts” block.');return false}
-  test=new Sim.Test(scriptsNow,rules());seen=new Sim.World(rules().world);seenAt=0;edited=false;puffs=[];bursts=[];acc=1;mode=frozen?'frozen':'run';fresh=true;cam.free=cam.hold=false;cam.mid=null;cam.slip=[0,0,0];newRecord();
+  test=new Play();startRun();seen=new Sim.World(rules().world);seenAt=seenPart=0;edited=false;puffs=[];bursts=[];acc=1;mode=frozen?'frozen':'run';fresh=true;cam.free=cam.hold=false;cam.mid=null;cam.slip=[0,0,0];newRecord();
   $('#rows').scrollTop=0;rowsDirty=true;
   frameIfNeeded();
   controls();return true;
 }
-function stop(){test=null;seen=null;edited=false;puffs=[];bursts=[];mode='idle';acc=0;newRecord();rowsDirty=true;controls();redraw()}
+function stop(){stopRun();test=null;seen=null;edited=false;puffs=[];bursts=[];mode='idle';acc=0;newRecord();rowsDirty=true;controls();redraw()}
 function controls(){
   const on=running();
   $('#go').classList.toggle('stop',on);$('#go-txt').textContent=on?'Stop':'Start test';
@@ -1957,6 +2098,7 @@ function controls(){
   drawTime();
   say();
 }
+const many=n=>String(n).replace(/\B(?=(\d{3})+$)/g,',');            // 12345 -> 12,345
 let notice='';
 function say(msg){
   notice=msg||'';let s=notice;
@@ -1965,9 +2107,9 @@ function say(msg){
     if(at!==null){const q=Math.floor(at);s=`Tick ${q} of ${t} (${(q/20).toFixed(2)} s)`}
     else if(mode==='done'){
       const n=test.blasts.length,air=test.blasts.reduce((a,b)=>a+(b.air?1:0),0);
-      s=`Finished at tick ${t} (${sec} s)${n?`. ${air} of ${n} exploded in the air`:''}${test.broken?`, ${test.broken.toLocaleString('en')} blocks broken`:''}`;
+      s=`Finished at tick ${t} (${sec} s)${n?`. ${air} of ${n} exploded in the air`:''}${test.broken?`, ${many(test.broken)} blocks broken`:''}`;
       const z=test.act.length;if(z)s+=`. ${z} TNT froze outside the loaded area`;
-    }else s=mode==='idle'?buried?`Ready. ${buried===plan.length?plan.length===1?'The':'All':buried} TNT start${plan.length===1?'s':''} inside a block`:'Ready':mode==='frozen'?`Frozen at tick ${t} (${sec} s)`:`Tick ${t} (${sec} s)`;
+    }else s=mode==='idle'?buried?`Ready. ${buried===plan.length?plan.length===1?'The':'All':buried} TNT start${plan.length===1?'s':''} inside a block`:'Ready':mode==='frozen'?`Frozen at tick ${t} (${sec} s)`:`Tick ${t} (${sec} s)${stuck&&performance.now()-stuck>250?`. Working out tick ${t+1}: ${Math.floor(part*100)}%`:''}`;
     if(test?.tooBig)s+='. The script did too much in one tick, so it was stopped. Use smaller Repeat numbers or add a Wait';
     else if(test?.full)s+=`. Stopped adding TNT at ${Sim.LIMIT}`;
     else if(test?.boxFull)s+=`. That is too many blocks, so some were left out`}
@@ -1977,10 +2119,10 @@ function say(msg){
 $('#go').onclick=()=>{running()?stop():begin()};
 $('#freeze').onclick=()=>playPause();
 $('#step').onclick=()=>{
-  finishTick();if(at!==null)return seek(Math.floor(at)+1);
+  if(at!==null)return seek(Math.floor(at)+1);
   if(mode==='run'){mode='frozen';controls()}
   if(mode!=='frozen'&&!begin(true))return;
-  doTick(performance.now()+250);say();
+  stepping=!doTick(performance.now()+250);say();
 };
 $('#seg').addEventListener('change',e=>{rate=+e.target.value});
 const freeCam=()=>{cam.free=cam.hold=false;follows=false;drawPeek()};
@@ -1993,36 +2135,43 @@ let seen=null,seenAt=0;                  // the world as it is shown: it can go 
 let rec=null,at=null,replay=false;      // at: the tick being looked at, or null for "now"
 const ROOM=3e6;                         // how many TNT positions are kept at most; older ticks are dropped first
 function newRecord(){rec=null;at=null;replay=false;pathsFor=marksFor=null;picked=0;follows=false;drawTime()}
-function record(){
-  const a=test.act,n=a.length;
+function record(p){
+  const n=p.n,q=p.pos;
   if(!rec)rec={frames:[],size:0,o:test.tnt.length?[test.tnt[0].x,test.tnt[0].y,test.tnt[0].z]:[0,0,0]};
-  const f={time:test.time,log:Int32Array.from(test.world.log),n,id:new Int32Array(n),fuse:new Int32Array(n),pos:new Float32Array(n*3)};
-  for(let i=0;i<n;i++){const t=a[i];f.id[i]=t.id;f.fuse[i]=t.fuse;f.pos[i*3]=t.x-rec.o[0];f.pos[i*3+1]=t.y-rec.o[1];f.pos[i*3+2]=t.z-rec.o[2]}
+  const f={time:p.time,log:p.log,n,id:p.id,fuse:p.fuse,pos:new Float32Array(n*3)},[x,y,z]=rec.o;
+  for(let j=0;j<n*3;j+=3){f.pos[j]=q[j]-x;f.pos[j+1]=q[j+1]-y;f.pos[j+2]=q[j+2]-z}
   const big=f=>f.n+f.log.length/5;rec.frames.push(f);rec.size+=big(f);
   while(rec.size>ROOM&&rec.frames.length>2)rec.size-=big(rec.frames.shift());
-  worldTo(test.time);
+  worldTo(test.time,AHEAD?performance.now()+4:Infinity);
   drawTime();
 }
 const firstTick=()=>rec?rec.frames[0].time:0;
 const frameOf=t=>rec&&rec.frames[t-firstTick()]||null;
-/* puts the shown world at a tick by redoing or undoing the blocks that changed */
-function worldTo(t){
+/* puts the shown world at a tick by redoing or undoing the blocks that changed.
+   With "until" it stops in time and goes on in the next frame: a big nuke breaks more than 100,000 blocks in one tick. */
+let seenPart=0;                          // how much of the next tick is done already
+function worldTo(t,until=Infinity){
   if(!seen||!rec)return;
-  while(seenAt<t){const l=frameOf(++seenAt)?.log;if(l)for(let i=0;i<l.length;i+=5)seen.set(l[i],l[i+1],l[i+2],l[i+4])}
+  while(seenAt<t){
+    const l=frameOf(seenAt+1)?.log;let i=seenPart;
+    if(l)for(;i<l.length;i+=5){seen.set(l[i],l[i+1],l[i+2],l[i+4]);if(until!==Infinity&&i%2500===0&&performance.now()>until){seenPart=i+5;return}}
+    seenPart=0;seenAt++;
+  }
+  if(seenPart&&seenAt>=t){const l=frameOf(seenAt+1)?.log;if(l)for(let i=seenPart-5;i>=0;i-=5)seen.set(l[i],l[i+1],l[i+2],l[i+3]);seenPart=0}
   while(seenAt>t){const l=frameOf(seenAt--)?.log;if(l)for(let i=l.length-5;i>=0;i-=5)seen.set(l[i],l[i+1],l[i+2],l[i+3])}
 }
 /* where is this TNT in a frame? (ids go up, so halve the search each time) */
 function inFrame(f,id){let a=0,b=f.n-1;while(a<=b){const m=a+b>>1,v=f.id[m];if(v===id)return m;if(v<id)a=m+1;else b=m-1}return -1}
 function seek(v){
   if(!rec)return;
-  finishTick();
+  stepping=false;
   if(mode==='run'){mode='frozen';acc=1}
   replay=false;puffs=[];bursts=[];pacc=1;
   v=Math.max(firstTick(),Math.round(v));at=v>=test.time?null:v;worldTo(at??test.time);
   controls();drawTime();rowsDirty=true;redraw();
 }
 function playPause(){
-  finishTick();
+  stepping=false;
   if(at!==null){replay=!replay}
   else if(mode==='run'){mode='frozen'}
   else if(mode==='frozen'){mode='run';acc=1;fresh=true}
@@ -2058,7 +2207,7 @@ function drawTime(){
   $('#back').disabled=now<=lo;$('#when').textContent=`${now} / ${hi}`;
   /* small marks where something exploded */
   const last=test.blasts.length?test.blasts[test.blasts.length-1].tick:0,key=lo+'|'+hi+'|'+test.blasts.length+'|'+last;
-  if(key!==markTicks){markTicks=key;const t=[...new Set(test.blasts.map(b=>b.tick))].filter(v=>v>=lo).slice(-300),p=v=>hi>lo?(v-lo)/(hi-lo)*100:100;$('#booms').replaceChildren(...t.map(v=>{const i=el('i');i.style.left=p(v)+'%';return i}))}
+  if(key!==markTicks){markTicks=key;const t=test.ticks.filter(v=>v>=lo).slice(-300),p=v=>hi>lo?(v-lo)/(hi-lo)*100:100;$('#booms').replaceChildren(...t.map(v=>{const i=el('i');i.style.left=p(v)+'%';return i}))}
 }
 
 /* ---- clicking a TNT shows what it is doing ---- */
@@ -2103,6 +2252,9 @@ function project(p){
   const k=1/Math.tan(fov()/2)/d;return[((x*B.r[0]+z*B.r[2])*k*H/W*.5+.5)*W,(.5-(x*B.u[0]+y*B.u[1]+z*B.u[2])*k*.5)*H,d];
 }
 /* the direction from the eye through a point on the screen */
+/* the same without making a list: returns how far away it is (0 = behind you) and puts the place in SX, SY */
+let SX=0,SY=0;
+function screen(a,b,c){const x=a-B.eye[0],y=b-B.eye[1],z=c-B.eye[2],d=x*B.f[0]+y*B.f[1]+z*B.f[2];if(d<.05)return 0;const k=1/Math.tan(fov()/2)/d;SX=((x*B.r[0]+z*B.r[2])*k*H/W*.5+.5)*W;SY=(.5-(x*B.u[0]+y*B.u[1]+z*B.u[2])*k*.5)*H;return d}
 function rayAt(sx,sy){const k=Math.tan(fov()/2),a=(sx/W*2-1)*k*W/H,b=(1-sy/H*2)*k;return unit([0,1,2].map(i=>B.f[i]+B.r[i]*a+B.u[i]*b))}
 /* Move the view only when TNT would be outside it, or far too small to see. */
 function frameIfNeeded(){if(opt.follow&&plan.length&&(!plan.every(p=>onScreen([p.x,p.y+.5,p.z]))||cam.dist>45&&cam.dist>bestView().dist*2.5))frameView()}
@@ -2115,7 +2267,7 @@ function bestView(how){
   else if(mode==='done'&&!edited&&test.blasts.length)for(const b of test.blasts)add(b.x,b.y,b.z);
   else for(const p of now&&test.live?test.act:plan)add(p.x,p.y,p.z);
   if(how!=='tnt'){
-    const q=(now?test.world:planWorld).placed;if(q&&how!=='top'){add(q[0][0]+.5,q[0][1],q[0][2]+.5);add(q[1][0]+.5,q[1][1],q[1][2]+.5)}
+    const q=now?test.placed:planWorld.placed;if(q&&how!=='top'){add(q[0][0]+.5,q[0][1],q[0][2]+.5);add(q[1][0]+.5,q[1][1],q[1][2]+.5)}
     for(const g of now?test.targets:planTargets)add(g.x,opt.top,g.z,g.r,0);
   }
   if(lo[0]>hi[0])add(.5,opt.top,.5);
@@ -2306,7 +2458,9 @@ const AXES=[['X',1,0,0],['Y',0,1,0],['Z',0,0,1],['',-1,0,0],['',0,-1,0],['',0,0,
   return b;
 });
 $('#axes').append(...balls);
+let axesFor='';
 function drawAxes(){
+  const key=B.f.map(v=>v.toFixed(4)).join();if(key===axesFor)return;axesFor=key;          // only when the camera turned
   AXES.forEach(([n,x,y,z],i)=>{
     const a=(x*B.r[0]+z*B.r[2])*27,b=-(x*B.u[0]+y*B.u[1]+z*B.u[2])*27,d=x*B.f[0]+y*B.f[1]+z*B.f[2],e=balls[i];
     e.style.transform=`translate(${a.toFixed(1)}px,${b.toFixed(1)}px)`;e.style.zIndex=Math.round(10-d*5);
@@ -2319,7 +2473,7 @@ const EDGES=[];for(const a of [0,1])for(const b of [0,1])EDGES.push([0,a,b,1,a,b
 function box(out,x,y,z,s,c){const E=B.eye;for(const e of EDGES)out.push(x+(e[0]-.5)*s-E[0],y+.5+(e[1]-.5)*s-E[1],z+(e[2]-.5)*s-E[2],x+(e[3]-.5)*s-E[0],y+.5+(e[4]-.5)*s-E[1],z+(e[5]-.5)*s-E[2],...c)}
 function draw(){
   const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;
-  DPR=Math.min(2,devicePixelRatio||1);const pw=Math.round(w*DPR),ph=Math.round(h*DPR);
+  DPR=Math.max(1,Math.min(2,devicePixelRatio||1)*quality.q);const pw=Math.round(w*DPR),ph=Math.round(h*DPR);
   for(const c of [glc,tagc])if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph}
   W=w;H=h;matrices();const E=B.eye,k=mode==='run'?Math.min(1,acc):1;
   gather(k);
@@ -2347,26 +2501,13 @@ function draw(){
   if(G0>=0){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);ground(.45);
     gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);drawPieces(E,sky,fog,false,.45);gl.cullFace(gl.BACK);gl.disable(gl.CULL_FACE);gl.depthMask(true);gl.disable(gl.BLEND)}      // from below, the ground and the craters are see-through
 
-  const shade=[],lines=[],px=Math.max(1,Math.round(2*DPR)),N=shown.n,live=shown.live;
+  const lines=[],px=Math.max(1,Math.round(2*DPR)),N=shown.n,live=shown.live,see=H/Math.tan(fov()/2)/2;
   const world=scene.world,targets=test&&!edited?test.targets:planTargets;
-  /* the TNT itself */
-  if(cubes.length<N*6)cubes=new Float32Array(N*6+600);
-  /* TNT in one spot has its top at exactly the same height, and the graphics card would pick a different one every frame.
-     So the first TNT is drawn a hair higher than the last (3 cm at most): the same one is always in front. */
-  const lift=.03/Math.max(1,test&&live?test.tnt.length:N);
-  const ease=opt.arrows&&live?2:0,big=[],see=H/Math.tan(fov()/2)/2;
-  for(let i=0,j=0;i<N;i++){
-    const x=shown.x[i]-E[0],y=shown.y[i]-E[1],z=shown.z[i]-E[2],f=shown.fuse[i];
-    cubes[j++]=x;cubes[j++]=y+.03-lift*shown.id[i];cubes[j++]=z;cubes[j++]=live?Sim.swell(f):.998;cubes[j++]=live&&Sim.isWhite(f)?1:0;cubes[j++]=1;
-    if(live&&N<4000){                                       // a shadow on the block right under it
-      const X=Math.floor(shown.x[i]),Y=Math.floor(shown.y[i]+.01),Z=Math.floor(shown.z[i]);
-      for(let b=Y-1;b>=Y-3;b--)if(Sim.SOLID[world.get(X,b,Z)]){const s=(1-(shown.y[i]-b-1)*.5)*.5;if(s>0)shade.push(x,b+1-E[1],z,s);break}
-    }
-    if(ease){const a=shown.dx[i]*ease,b=shown.dy[i]*ease,c=shown.dz[i]*ease;if(a*a+b*b+c*c>.0004)lines.push(x,y+.5,z,x+a,y+.5+b,z+c,...(shown.dy[i]>.02?[1,.55,.12,1]:[.35,.85,1,1]))}       // orange goes up, blue goes down or sideways
-    /* TNT that looks big on the screen hides the numbers behind it */
-    if(opt.numbers&&big.length<60&&x*x+y*y+z*z<see*see/900){const q=project([shown.x[i],shown.y[i]+.5,shown.z[i]]);if(q)big.push({x:q[0],y:q[1],z:q[2],r:see/q[2]*1.1})}
-    const id=shown.id[i];if(live&&(id===hoverRow||id===picked))box(lines,shown.x[i],shown.y[i],shown.z[i],1.05,id===picked?[1,.83,.3,1]:[1,1,1,1]);
+  crowdFor(world);
+  if(opt.arrows&&live)for(let i=0;i<N;i++){                    // orange goes up, blue goes down or sideways
+    const x=shown.x[i]-E[0],y=shown.y[i]-E[1],z=shown.z[i]-E[2],a=shown.dx[i]*2,b=shown.dy[i]*2,c=shown.dz[i]*2;if(a*a+b*b+c*c>.0004)lines.push(x,y+.5,z,x+a,y+.5+b,z+c,...(shown.dy[i]>.02?[1,.55,.12,1]:[.35,.85,1,1]));
   }
+  if(live)for(const id of hoverRow===picked?[picked]:[hoverRow,picked]){const i=id?indexOf(id,N):-1;if(i>=0){const p=spotOf(i);box(lines,p[0],p[1],p[2],1.05,id===picked?[1,.83,.3,1]:[1,1,1,1])}}
   if(!live&&ghosts()){
     const pick=document.activeElement?.closest?.('#layer .block')?.dataset.id,lit=new Set();
     for(const p of plan){
@@ -2387,55 +2528,55 @@ function draw(){
     for(let i=0;i<n;i++){const a=i/n*2*Math.PI,b=(i+1)/n*2*Math.PI;lines.push(g.x+Math.cos(a)*g.r-E[0],G0+.03,g.z+Math.sin(a)*g.r-E[2],g.x+Math.cos(b)*g.r-E[0],G0+.03,g.z+Math.sin(b)*g.r-E[2],...(i%2?[1,1,1,1]:[.86,.16,.13,1]))}
   }
   if(flats.length){use(P.flat);gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.tnt);drawInst(G.flat,flats)}
-  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);use(P.shadow);drawInst(G.shadow,shade);gl.depthMask(true);
-  gl.disable(gl.BLEND);gl.enable(gl.CULL_FACE);use(P.tnt);gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.tnt);drawInst(G.tnt,cubes.subarray(0,N*6));
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(crowd.shadows){u=use(P.shadow);gl.uniform3f(u.off,...crowd.o.map((v,i)=>v-E[i]));gl.uniform1f(u.t,shown.k);gl.bindVertexArray(G.shadow.vao);gl.drawArraysInstanced(gl.TRIANGLES,0,G.shadow.n,crowd.shadows)}gl.depthMask(true);
+  gl.disable(gl.BLEND);gl.enable(gl.CULL_FACE);if(crowd.n){u=use(P.tnt);gl.uniform3f(u.off,...crowd.o.map((v,i)=>v-E[i]));gl.uniform1f(u.k,shown.k);gl.uniform1f(u.live,live?1:0);gl.uniform1f(u.tiny,3.6/see);gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.tnt);gl.bindVertexArray(G.tnt.vao);gl.drawArraysInstanced(gl.TRIANGLES,0,G.tnt.n,crowd.n)}
   gl.enable(gl.BLEND);gl.disable(gl.CULL_FACE);
   u=use(P.line);gl.uniform3f(u.r,pw/2,ph/2,1.6*DPR);gl.uniform3f(u.off,0,0,0);drawInst(G.line,lines);
   if(opt.marks&&test&&!(mode==='done'&&edited&&at===null))drawMarks(u,E);
   if(opt.paths&&test)drawPaths(u,E);
   gl.enable(gl.CULL_FACE);gl.depthMask(false);drawPieces(E,sky,fog,true);gl.depthMask(true);gl.disable(gl.CULL_FACE);
   if(puffs.length){
-    const j=at!==null?replay?at-Math.floor(at):1:mode==='run'?k:Math.min(1,pacc),small=[],big=[];
+    const j=at!==null?replay?at-Math.floor(at):1:mode==='run'?k:Math.min(1,pacc),n=puffs.length*6;if(smokeA.length<n){smokeA=new Float32Array(n*2);smokeB=new Float32Array(n*2)}
+    let a=0,b=0;const glow=opt.world==='day'?0:.34;                // smoke is lighter on a dark world
     for(const p of puffs){
-      const at=[p.px+(p.x-p.px)*j-E[0],p.py+(p.y-p.py)*j-E[1],p.pz+(p.z-p.pz)*j-E[2]];
-      if(p.boom)big.push(...at,p.size,Math.min(15,Math.trunc(p.age*15/p.life)),p.g);
-      else small.push(...at,p.size*Math.min(1,(p.age+j)/p.life*32),7-Math.min(7,Math.trunc(p.age*7/p.life)),opt.world==='day'?p.g:p.g+.34);      // smoke is lighter on a dark world
+      const x=p.px+(p.x-p.px)*j-E[0],y=p.py+(p.y-p.py)*j-E[1],z=p.pz+(p.z-p.pz)*j-E[2];
+      if(p.boom){smokeB[b++]=x;smokeB[b++]=y;smokeB[b++]=z;smokeB[b++]=p.size;smokeB[b++]=Math.min(15,Math.trunc(p.age*15/p.life));smokeB[b++]=p.g}
+      else{smokeA[a++]=x;smokeA[a++]=y;smokeA[a++]=z;smokeA[a++]=p.size*Math.min(1,(p.age+j)/p.life*32);smokeA[a++]=7-Math.min(7,Math.trunc(p.age*7/p.life));smokeA[a++]=p.g+glow}
     }
+    const small=smokeA.subarray(0,a),big=smokeB.subarray(0,b);
     u=use(P.smoke);gl.uniform3fv(u.r,B.r);gl.uniform3fv(u.u,B.u);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.smoke);drawInst(G.smoke,small);
     if(opt.smoke){gl.bindTexture(gl.TEXTURE_2D_ARRAY,T.boom);drawInst(G.smoke,big)}
   }
   gl.disable(gl.BLEND);gl.bindVertexArray(null);
 
-  tg.clearRect(0,0,pw,ph);tg.imageSmoothingEnabled=false;
-  const dots=new Set(),z=3*DPR;
-  for(let i=0;i<N;i++){                                    // TNT too far away to see gets a small square
-    const q=project([shown.x[i],shown.y[i]+.5,shown.z[i]]);if(!q||see/q[2]*2.14>6||q[0]<-9||q[1]<-9||q[0]>W+9||q[1]>H+9)continue;
-    const x=Math.round(q[0]*DPR),y=Math.round(q[1]*DPR),id=x*65536+y;if(dots.has(id))continue;dots.add(id);
-    tg.fillStyle='#5c140a';tg.fillRect(x-z-DPR,y-z-DPR,2*z+2*DPR,2*z+2*DPR);tg.fillStyle=cubes[i*6+4]?'#fff':'#db2f1a';tg.fillRect(x-z,y-z,2*z,2*z);
-  }
+  if(tagged){tg.clearRect(0,0,pw,ph);tagged=false}tg.imageSmoothingEnabled=false;
   for(const [s,p] of [['X',[4.5,opt.top+.02,-.45]],['Z',[-.45,opt.top+.02,4.5]]]){const q=project(p);if(q&&q[2]<60&&!near(q))tag(s,q[0]*DPR,q[1]*DPR+4*px,px,'rgba(0,0,0,.35)')}
   /* say so when nothing is in the view, because the camera does not move by itself */
   const after=mode==='done'&&!edited&&at===null,list=after?test.blasts.slice(-400):ghosts()?plan.slice(0,400):[],lost=!live&&!cam.moving&&list.length>0&&!list.some(p=>onScreen([p.x,p.y+.5,p.z]));
   if($('#away').hidden===lost){$('#away').hidden=!lost;$('#away').textContent=after?'The blasts are out of view. Show them':'TNT is out of view. Show it'}
   if(test)for(const g of targets){const q=project([g.x,opt.top+.6,g.z]);if(q)tag(`${(test.targets.find(t=>t.id===g.id&&t.x===g.x&&t.z===g.z)||g).hits} hits`,q[0]*DPR,q[1]*DPR,px,'rgba(150,30,20,.8)')}
-  if(opt.numbers)drawNumbers(px,N,big,see);
+  if(opt.numbers)drawNumbers(px,N,see);
   drawAxes();if(picked)drawPeek();
 }
 /* Collects every TNT to draw: live ones, ones from the recording, or the preview. Reused by clicking and zooming. */
-const shown={n:0,live:false,size:0};let cubes=new Float32Array(600);
+const shown={n:0,live:false,size:0,k:1,full:false},raw={};let smokeA=new Float32Array(600),smokeB=new Float32Array(600);
+for(const q of ['x','y','z','dx','dy','dz','fuse','src'])Object.defineProperty(shown,q,{get(){if(!shown.full)fillShown();return raw[q]}});
 /* ---- the fuse numbers ----
    TNT close together on the screen with the same fuse share one number, like "80 x200". Every number belongs to one
    TNT and stays with it, and the others stay in their group until they are clearly out of it. So numbers move
    smoothly with the TNT and do not jump around, no matter how much TNT there is. */
 let groups=[],groupKey='';const member=new Int32Array(Sim.LIMIT+2);
 function indexOf(id,n){let a=0,b=n-1;while(a<=b){const m=a+b>>1,v=shown.id[m];if(v===id)return m;if(v<id)a=m+1;else b=m-1}return -1}
-function regroup(N,big,see){
+function regroup(N,see){
+  /* TNT that looks big on the screen hides the numbers behind it */
+  const X=shown.x,Y=shown.y,Z=shown.z,E=B.eye,big=[],near2=see*see/900;
+  for(let i=0;i<N&&big.length<60;i++){const x=X[i]-E[0],y=Y[i]-E[1],z=Z[i]-E[2];if(x*x+y*y+z*z<near2){const q=project([X[i],Y[i]+.5,Z[i]]);if(q)big.push({x:q[0],y:q[1],z:q[2],r:see/q[2]*1.1})}}
   const at=new Float32Array(N*2),far=new Uint8Array(N),by=new Map(),keep=[];           // far: 0 = not in view, 1 = near, 2 = far away
   for(let i=0;i<N;i++){
-    const m=project([shown.x[i],shown.y[i]+.5,shown.z[i]]);if(!m||m[0]<-40||m[0]>W+40||m[1]<-40||m[1]>H+40)continue;
-    const y=Math.min(m[1]-16,m[1]-see/m[2]*.78);if(big.some(b=>b.z<m[2]-1.2&&Math.abs(b.x-m[0])<b.r&&Math.abs(b.y-y)<b.r))continue;
-    at[i*2]=m[0];at[i*2+1]=y;far[i]=see/m[2]*2.14<6?2:1;
+    const d=screen(X[i],Y[i]+.5,Z[i]);if(!d||SX<-40||SX>W+40||SY<-40||SY>H+40)continue;
+    const y=Math.min(SY-16,SY-see/d*.78);if(big.length&&big.some(b=>b.z<d-1.2&&Math.abs(b.x-SX)<b.r&&Math.abs(b.y-y)<b.r))continue;
+    at[i*2]=SX;at[i*2+1]=y;far[i]=see/d*2.14<6?2:1;
   }
   const close=(g,i,k)=>Math.abs(at[g.i*2]-at[i*2])<(far[i]===2?150:44)*k&&Math.abs(at[g.i*2+1]-at[i*2+1])<(far[i]===2?110:26)*k;
   const put=g=>{const s=shown.num[g.i],l=by.get(s);if(l)l.push(g);else by.set(s,[g]);g.n=0;keep.push(g)};
@@ -2451,12 +2592,12 @@ function regroup(N,big,see){
   }
   groups=keep;
 }
-function drawNumbers(px,N,big,see){
+function drawNumbers(px,N,see){
   const key=[mode==='idle'||mode==='done'?mode:'run',at===null?test?.time:Math.ceil(at),N,shown.live,W,H,...B.eye.map(v=>v.toFixed(2)),B.f.map(v=>v.toFixed(3))].join();
-  if(key!==groupKey){groupKey=key;regroup(N,big,see)}
+  if(key!==groupKey){groupKey=key;regroup(N,see)}
   const done=[],h=11*px;
   for(const g of groups){
-    const i=g.i,m=i<N&&shown.id[i]===g.id?project([shown.x[i],shown.y[i]+.5,shown.z[i]]):null;if(!m)continue;
+    const i=g.i;if(i>=N||shown.id[i]!==g.id)continue;const p=spotOf(i),m=project([p[0],p[1]+.5,p[2]]);if(!m)continue;
     const num=shown.num[i],s=g.n>1?`${num} x${g.n}`:String(num),w=(textW(s)+5)*px,x=m[0]*DPR,gap=g.hid?8*DPR:0;let y=Math.min(m[1]-16,m[1]-see/m[2]*.78)*DPR,ok=true;
     for(let up=0;;up++){                                       // another number in the way: go above it, or hide when it says the same
       const o=done.find(p=>Math.abs(p.x-x)<(p.w+w)/2+gap&&Math.abs(p.y-y)<h+gap);if(!o)break;
@@ -2469,34 +2610,79 @@ function drawNumbers(px,N,big,see){
 /* the preview is shown before a test, and again once you change the script afterwards */
 const ghosts=()=>mode==='idle'||mode==='done'&&edited;
 const viewWorld=()=>test&&seen?seen:planWorld;
+/* what to show: live TNT, TNT from the recording, or the preview. Only the numbers and names are copied here, once a tick. */
 function gather(k){
-  if(test?.busy&&at===null&&shown.live)return;                // a big tick is still being worked out: keep showing the last one
-  const past=at!==null,T=past?Math.ceil(at):0,f=past?frameOf(T):null,list=past?null:running()?test.act:ghosts()?plan:[],n=past?f?f.n:0:list.length;
-  if(shown.size<n+1){const s=shown.size=Math.ceil(n*1.5)+64;for(const q of ['x','y','z','dx','dy','dz','fuse'])shown[q]=new Float64Array(s);for(const q of ['id','num'])shown[q]=new Int32Array(s);shown.src=new Array(s)}
-  shown.n=n;shown.live=past||running();
-  if(past){
-    const g=frameOf(T-1),o=rec.o,q=at-T+1;let j=0;
+  const past=at!==null,T=past?Math.ceil(at):0,f=past?frameOf(T):null,list=past?null:running()?test.time?test.act:plan:ghosts()?plan:[],n=past?f?f.n:0:list.length;
+  const key=past?`p${runId}:${T}`:list===plan?`g${planNo}`:running()?`r${runId}:${test.time}`:'-';
+  shown.n=n;shown.live=past||running();shown.k=past?at-T+1:shown.live?k:1;shown.full=false;shown.f=f;shown.g=past?frameOf(T-1):null;shown.list=list;
+  if(shown.key===key&&shown.of===(f||list))return;shown.key=key;shown.of=f||list;
+  if(shown.size<n+1){const s=shown.size=Math.ceil(n*1.5)+64;for(const q of ['x','y','z','dx','dy','dz','fuse'])raw[q]=new Float64Array(s);for(const q of ['id','num'])shown[q]=new Int32Array(s);raw.src=new Array(s)}
+  if(f){shown.id.set(f.id);shown.num.set(f.fuse)}else for(let i=0;i<n;i++){shown.id[i]=list[i].id;shown.num[i]=list[i].fuse}
+  crowd.key='';
+}
+/* where one TNT is drawn right now */
+function spotOf(i){
+  const k=shown.k;
+  if(!shown.f){const t=shown.list[i];return shown.live?[t.px+(t.x-t.px)*k,t.py+(t.y-t.py)*k,t.pz+(t.z-t.pz)*k]:[t.x,t.y,t.z]}
+  const f=shown.f,g=shown.g,q=g?inFrame(g,f.id[i]):-1;return[0,1,2].map(j=>{const v=f.pos[i*3+j],w=q<0?v:g.pos[q*3+j];return w+(v-w)*k+rec.o[j]});
+}
+/* where all of them are: only needed for clicks, arrows and the fuse numbers */
+function fillShown(){
+  shown.full=true;const n=shown.n,k=shown.k,{x:X,y:Y,z:Z,dx:DX,dy:DY,dz:DZ,fuse:F,src:S}=raw;if(!n)return;
+  if(shown.f){
+    const f=shown.f,g=shown.g,o=rec.o;let j=0;
     for(let i=0;i<n;i++){
       const id=f.id[i];while(g&&j<g.n&&g.id[j]<id)j++;const h=g&&j<g.n&&g.id[j]===id?j:-1,x=f.pos[i*3],y=f.pos[i*3+1],z=f.pos[i*3+2],a=h<0?x:g.pos[h*3],b=h<0?y:g.pos[h*3+1],c=h<0?z:g.pos[h*3+2];
-      shown.x[i]=a+(x-a)*q+o[0];shown.y[i]=b+(y-b)*q+o[1];shown.z[i]=c+(z-c)*q+o[2];shown.dx[i]=x-a;shown.dy[i]=y-b;shown.dz[i]=z-c;shown.fuse[i]=f.fuse[i]-q+1;shown.num[i]=f.fuse[i];shown.id[i]=id;shown.src[i]=null;
+      X[i]=a+(x-a)*k+o[0];Y[i]=b+(y-b)*k+o[1];Z[i]=c+(z-c)*k+o[2];DX[i]=x-a;DY[i]=y-b;DZ[i]=z-c;F[i]=f.fuse[i]-k+1;S[i]=null;
     }
   }else for(let i=0;i<n;i++){
-    const t=list[i];
-    if(shown.live){shown.x[i]=t.px+(t.x-t.px)*k;shown.y[i]=t.py+(t.y-t.py)*k;shown.z[i]=t.pz+(t.z-t.pz)*k;shown.fuse[i]=t.fuse-k+1}
-    else{shown.x[i]=t.x;shown.y[i]=t.y;shown.z[i]=t.z;shown.fuse[i]=t.fuse}
-    shown.dx[i]=t.x-t.px;shown.dy[i]=t.y-t.py;shown.dz[i]=t.z-t.pz;shown.num[i]=t.fuse;shown.id[i]=t.id;shown.src[i]=t.src;
+    const t=shown.list[i];
+    if(shown.live){X[i]=t.px+(t.x-t.px)*k;Y[i]=t.py+(t.y-t.py)*k;Z[i]=t.pz+(t.z-t.pz)*k;F[i]=t.fuse-k+1}
+    else{X[i]=t.x;Y[i]=t.y;Z[i]=t.z;F[i]=t.fuse}
+    DX[i]=t.x-t.px;DY[i]=t.y-t.py;DZ[i]=t.z-t.pz;S[i]=t.src;
   }
+}
+/* ---- the TNT for the graphics chip ----
+   Sent once a tick: where every TNT was and where it is now. The chip works out everything in between.
+   When a lot of TNT is in the same spot, the ones that can not be seen anyway are left out. */
+const crowd={key:'',n:0,shadows:0,o:[0,0,0],a:new Float32Array(800),b:new Float32Array(700),same:new Map()};
+function crowdFor(world){
+  const key=shown.key+'|'+(shown.live?world.version:0);if(crowd.key===key)return;crowd.key=key;crowd.n=crowd.shadows=0;
+  const n=shown.n;if(!n)return;
+  if(crowd.a.length<n*8){crowd.a=new Float32Array(n*12);crowd.b=new Float32Array(n*11)}
+  const A=crowd.a,S=crowd.b,f=shown.f,g=shown.g,L=shown.list,live=shown.live,lift=.03/Math.max(1,test&&live?test.tnt.length:n),o=crowd.o=f?rec.o:[L[0].x,L[0].y,L[0].z],same=crowd.same,many=n>200;let a=0,s=0,j=0;same.clear();
+  for(let i=0;i<n;i++){
+    let x,y,z,u,v,w,id,fuse;                                 // where it was, where it is (counted from o)
+    if(f){id=f.id[i];fuse=f.fuse[i];u=f.pos[i*3];v=f.pos[i*3+1];w=f.pos[i*3+2];while(g&&j<g.n&&g.id[j]<id)j++;if(g&&j<g.n&&g.id[j]===id){x=g.pos[j*3];y=g.pos[j*3+1];z=g.pos[j*3+2]}else{x=u;y=v;z=w}}
+    else{const t=L[i];id=t.id;fuse=t.fuse;u=t.x-o[0];v=t.y-o[1];w=t.z-o[2];if(live){x=t.px-o[0];y=t.py-o[1];z=t.pz-o[2]}else{x=u;y=v;z=w}}
+    if(many){
+      const h=(Math.imul(Math.floor(x*4),73856093)^Math.imul(Math.floor(y*4),19349663)^Math.imul(Math.floor(z*4),83492791)^Math.imul(Math.floor(u*4),49979687)^Math.imul(Math.floor(v*4),67867967)^Math.imul(Math.floor(w*4),32452843)^Math.imul(fuse,86028121)),c=same.get(h)|0;
+      if(c>=20)continue;same.set(h,c+1);
+    }
+    A[a++]=x;A[a++]=y;A[a++]=z;A[a++]=fuse;A[a++]=u;A[a++]=v;A[a++]=w;A[a++]=.03-lift*id;
+    if(live&&n<4000){                                        // a shadow on the block right under it
+      const X=Math.floor(u+o[0]),Y=Math.floor(v+o[1]+.01),Z=Math.floor(w+o[2]);
+      if(Y-3<world.hi)for(let b=Y-1;b>=Y-3;b--)if(Sim.SOLID[world.get(X,b,Z)]){S[s++]=x;S[s++]=y;S[s++]=z;S[s++]=b+1-o[1];S[s++]=u;S[s++]=v;S[s++]=w;break}
+    }
+  }
+  crowd.n=a/8;crowd.shadows=s/7;
+  gl.bindBuffer(gl.ARRAY_BUFFER,G.tnt.ib);gl.bufferData(gl.ARRAY_BUFFER,A.subarray(0,a),gl.DYNAMIC_DRAW);
+  if(s){gl.bindBuffer(gl.ARRAY_BUFFER,G.shadow.ib);gl.bufferData(gl.ARRAY_BUFFER,S.subarray(0,s),gl.DYNAMIC_DRAW)}
 }
 /* Blast marks: sent again only when there are more of them, or when you go back in time. */
 let marksFor=null;
 function drawMarks(u,E){
   const all=test.blasts,T=at===null?Infinity:Math.floor(at);let n=all.length;if(at!==null){let a=0,b=n;while(a<b){const m=a+b>>1;if(all[m].tick<=T)a=m+1;else b=m}n=a}
   if(!n)return;
-  if(!marksFor||marksFor.t!==test||marksFor.n!==n){
-    const o=[all[0].x,all[0].y,all[0].z],a=new Float32Array(n*30),q=.22;let i=0;
-    for(let m=0;m<n;m++){const b=all[m],x=b.x-o[0],y=b.y+.12-o[1],z=b.z-o[2];for(const [dx,dy,dz] of [[q,0,0],[0,q,0],[0,0,q]]){a[i++]=x-dx;a[i++]=y-dy;a[i++]=z-dz;a[i++]=x+dx;a[i++]=y+dy;a[i++]=z+dz;a[i++]=1;a[i++]=b.air?.45:.72;a[i++]=.1;a[i++]=1}}
-    marksFor={t:test,n,o};gl.bindBuffer(gl.ARRAY_BUFFER,G.mark.ib);gl.bufferData(gl.ARRAY_BUFFER,a,gl.DYNAMIC_DRAW);
+  if(!marksFor||marksFor.t!==test||marksFor.sent<n){
+    if(!marksFor||marksFor.t!==test)marksFor={t:test,sent:0,room:0,o:[all[0].x,all[0].y,all[0].z]};
+    const M=marksFor,o=M.o,q=.22;gl.bindBuffer(gl.ARRAY_BUFFER,G.mark.ib);
+    if(M.room<n){M.room=Math.max(64,n*2);M.sent=0;gl.bufferData(gl.ARRAY_BUFFER,M.room*120,gl.DYNAMIC_DRAW)}
+    const a=new Float32Array((n-M.sent)*30);let i=0;
+    for(let m=M.sent;m<n;m++){const b=all[m],x=b.x-o[0],y=b.y+.12-o[1],z=b.z-o[2],c=b.air?.45:.72;for(let e=0;e<3;e++){const dx=e===0?q:0,dy=e===1?q:0,dz=e===2?q:0;a[i++]=x-dx;a[i++]=y-dy;a[i++]=z-dz;a[i++]=x+dx;a[i++]=y+dy;a[i++]=z+dz;a[i++]=1;a[i++]=c;a[i++]=.1;a[i++]=1}}
+    gl.bufferSubData(gl.ARRAY_BUFFER,M.sent*120,a);M.sent=n;
   }
+  marksFor.n=n;
   gl.uniform3f(u.off,...marksFor.o.map((v,i)=>v-E[i]));gl.bindVertexArray(G.mark.vao);gl.drawArraysInstanced(gl.TRIANGLES,0,6,n*3);
 }
 
@@ -2544,7 +2730,7 @@ function results(){
   const lo=b.reduce((a,p)=>Math.min(a,p.y),Infinity),hi=b.reduce((a,p)=>Math.max(a,p.y),-Infinity),f=(v,d=1)=>{const s=v.toFixed(d);return +s===0?(0).toFixed(d):s};
   return[['Exploded',`${n} of ${test.tnt.length}`],['Middle of the blasts',`X ${f(cx)}, Z ${f(cz)}`],['Furthest from the middle',`${f(far[n-1])} blocks`],['Half are within',`${f(far[Math.ceil(n/2)-1])} blocks`],
     ['Height of the blasts',f(lo)===f(hi)?`Y ${f(lo)}`:`Y ${f(lo)} to ${f(hi)}`],['First and last blast',b[0].tick===b[n-1].tick?`tick ${b[0].tick}`:`tick ${b[0].tick} to ${b[n-1].tick}`],
-    ['Exploded in the air',`${b.reduce((a,p)=>a+(p.air?1:0),0)} of ${n}`],['Blocks broken',test.broken.toLocaleString('en')],...(test.broken?[['Deepest hole',`${opt.top-test.deepest} blocks, down to Y ${test.deepest}`]]:[]),...(test.lit?[['TNT blocks lit by blasts',test.lit.toLocaleString('en')]]:[]),['Fastest TNT',`${f(test.fastest,2)} blocks per tick`],['Highest TNT',`Y ${f(test.highest)}`],
+    ['Exploded in the air',`${b.reduce((a,p)=>a+(p.air?1:0),0)} of ${n}`],['Blocks broken',many(test.broken)],...(test.broken?[['Deepest hole',`${opt.top-test.deepest} blocks, down to Y ${test.deepest}`]]:[]),...(test.lit?[['TNT blocks lit by blasts',many(test.lit)]]:[]),['Fastest TNT',`${f(test.fastest,2)} blocks per tick`],['Highest TNT',`Y ${f(test.highest)}`],
     ...test.targets.slice(0,20).map((g,i)=>[`Target${test.targets.length>1?' '+(i+1):''} at X ${f(g.x)}, Z ${f(g.z)}`,`${g.hits} of ${n} blasts`])];
 }
 function drawResults(){
@@ -2649,22 +2835,26 @@ let last=0,pacc=1,fresh=false,pathsFor=null;      // fresh: the first frame afte
 function frame(now){requestAnimationFrame(frame);advance(now)}
 function advance(now){
   /* A slow frame slows the test down. It never skips ahead. */
-  const dt=Math.max(0,Math.min(.1,(now-last)/1000));
+  const dt=Math.max(0,Math.min(.1,(now-last)/1000));if(replay||mode==='run'||cam.moving)watchFrames(now-last);
   last=now;
   if(replay)playRecord(dt);
   else if(at!==null);
   else if(mode==='run'){
-    if(fresh)fresh=false;else if(!test.busy)acc+=dt*rate;
-    while(acc>=1&&mode==='run'){if(!doTick(performance.now()+14)){acc=1;break}acc-=1}
-    if(!notice)say();
+    if(fresh)fresh=false;else acc+=dt*rate*pace();
+    let news=false;while(acc>=1&&mode==='run'){if(!doTick(performance.now()+14)){acc=1;break}acc-=1;news=true}
+    if(news)stuck=0;else if(acc===1&&test.time&&!stuck){stuck=now;part=0}
+    if((news||stuck&&now-stuck>250)&&!notice)say();
     redraw();
-  }else if(mode!=='frozen'&&puffs.length){
+  }else if(stepping){if(doTick(performance.now()+14)){stepping=false;say()}}
+  else if(mode!=='frozen'&&puffs.length){
     pacc+=dt*rate;
     while(pacc>=1){pacc-=1;tickPuffs()}
     redraw();
   }
-  else if(test?.busy)doTick(performance.now()+14);
-  moveCamera(now,dt);updateScene(running()?6:12);
+  /* without the other core: use what is left of this frame to work ahead */
+  if(local&&AHEAD&&!local.over&&ready.length<AHEAD&&(running()||at!==null)){const end=performance.now()+4;let p;while(ready.length<AHEAD&&performance.now()<end&&(p=local.step(end)))ready.push(p)}
+  if(seen&&at===null&&seenAt<test.time)worldTo(test.time,performance.now()+4);
+  moveCamera(now,dt);updateScene(running()?5:9);
   if(rowsDirty)drawRows();
   if(dirty&&gl&&!glLost){dirty=false;draw()}
 }
@@ -2682,6 +2872,7 @@ function advance(now){
   W=view.clientWidth;H=view.clientHeight;
   $('#undo').disabled=$('#redo').disabled=true;planChanged(true);frameView('reset');controls();drawTime();
   requestAnimationFrame(t=>{last=t;frame(t)});
+  if(background)setTimeout(()=>engine||startEngine(),300);        // have it ready before the first test
 })();
 addEventListener('resize',()=>{rowsDirty=true;redraw()});
 </script>
