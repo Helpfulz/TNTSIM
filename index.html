@@ -1086,7 +1086,8 @@ const KINDS={
     body:p=>`<div class="row">${tnt}Stack of ${num('n')} TNT ${more}</div>${xyz}<div class="row">${pair('Gap','gap')}${pair('Fuse step','step')}</div>${fuseRow}${p.more?extra:''}`},
   push:{name:'Push TNT',set:'TNT',look:'push',ico:ICO.push,hint:'Adds speed to TNT that is already there, like a piston or slime launcher.',make:()=>({who:'all',mx:'0',my:'1',mz:'0'}),
     body:()=>`<div class="row">${ICO.push}Push ${pick('who')}</div><div class="row">${pair('X','mx')}${pair('Y','my')}${pair('Z','mz')}</div>`},
-  stop:{name:'Stop TNT',set:'TNT',look:'push',ico:ICO.stop,hint:'Sets the speed of TNT to 0. Use it after Wait 1 to pack a payload into one spot: then the rings fly out flat.',make:()=>({who:'all'}),
+  /* not on the shelf any more: TNT stops by itself now. Scripts that already have it still work */
+  stop:{name:'Stop TNT',old:true,set:'TNT',look:'push',ico:ICO.stop,hint:'Sets the speed of TNT to 0. Use it after Wait 1 to pack a payload into one spot: then the rings fly out flat.',make:()=>({who:'all'}),
     body:()=>`<div class="row">${ICO.stop}Stop ${pick('who')}</div>`},
   wait:{name:'Wait',set:'Timing',look:'time',ico:ICO.clock,hint:'Waits this many ticks. 20 ticks is 1 second.',make:()=>({ticks:'20'}),body:()=>`<div class="row">${ICO.clock}Wait ${num('ticks')} ticks</div>`},
   until:{name:'Wait until',set:'Timing',look:'time',ico:ICO.flag,hint:'Waits for something to happen: a blast, TNT landing, or all TNT being gone.',make:()=>({what:'blast'}),body:()=>`<div class="row">${ICO.flag}Wait until ${pick('what')}</div>`},
