@@ -1025,7 +1025,7 @@ const SIZE={small:.85,normal:1,large:1.2},zoomOf=()=>SIZE[opt.size]||1;      // 
 /* ---- every number a block can have ---- */
 const MID='Whole numbers use the middle of the block, like /summon. Add a decimal point for an exact spot';
 const FIELDS={
-  n:{name:'How many TNT',int:true,min:1,max:12000},
+  n:{name:'How many TNT',int:true,min:0,max:12000},
   x:{name:'X',min:-30000,max:30000,mid:true,tip:MID},
   y:{name:'Y',min:-1000,max:10000,tip:'Height. The ground is at 0, unless you change it in Settings'},
   z:{name:'Z',min:-30000,max:30000,mid:true,tip:MID},
@@ -1073,7 +1073,7 @@ const extra='<div class="row band">Motion '+pair('X','mx')+pair('Y','my')+pair('
   +flip('grav','Gravity','Gravity','Off: the TNT does not fall')+flip('hop','Hop','Start hop','The small jump TNT makes when it is lit')+'</span></div>';
 const TNTP=(o={})=>({n:'1',x:'0',y:''+opt.top,z:'0',fuse:'80',cx:false,cz:false,more:false,mx:'0',my:'0',mz:'0',power:'4',grav:true,hop:true,...o});
 const KINDS={
-  start:{name:'When test starts',set:'TNT',look:'start',ico:ICO.play,hint:'Everything snapped under it runs when you press Start test.',make:()=>({}),body:()=>`<div class="row">${ICO.play}When test starts</div>`},
+  start:{name:'When test starts',set:'TNT',look:'start',ico:ICO.play,hint:'Everything snapped under it runs when you press Start test. With more than one, the highest runs first.',make:()=>({}),body:()=>`<div class="row">${ICO.play}When test starts</div>`},
   spawn:{name:'Spawn TNT',set:'TNT',look:'tnt',ico:tnt,hint:'Lit TNT at one spot. Open the arrow for motion, blast power, gravity and hop.',make:()=>TNTP(),
     body:p=>`<div class="row">${tnt}Spawn ${num('n')} TNT ${more}</div>${xyz}${fuseRow}${p.more?extra:''}`},
   /* ring and stack are not on the shelf any more, but scripts that already use them still work */
@@ -1199,6 +1199,7 @@ function render(focusId){
 }
 /* what is wrong or unfinished, shown at the bottom of the workspace */
 let errors=[];
+let warns=[];
 function markErrors(){
   for(const i of layer.querySelectorAll('.num.lost')){i.classList.remove('lost');i.title=FIELDS[i.dataset.k].tip||''}
   for(const m of layer.querySelectorAll('.more.lost'))m.classList.remove('lost');
@@ -1212,6 +1213,7 @@ function markErrors(){
 function notes(){
   const n=$('#note'),all=state.stacks,any=all.some(hatted);
   const msg=errors.length?errors[0].msg
+    :warns.length&&any?warns[0].msg
     :!all.length?'Your script is empty. Drag “When test starts” in here, then snap a Spawn TNT block under it.'
     :!any?'Nothing will run yet. Put a “When test starts” block on top of your blocks.'
     :all.some(s=>!hatted(s))?'Faded blocks are not connected to “When test starts”, so they will not run.':'';
@@ -1491,7 +1493,7 @@ $('#redo').onclick=()=>travel(future,past);
 $('#centre').onclick=centreBlocks;
 
 /* ---- turning blocks into a test ---- */
-let dice=Math.random;
+let dice=Math.random,bent=null;            // bent: numbers that math pushed past their limit, found while the preview is made
 /* makes a function that works out one number each time it is needed */
 function reader(b,k,scope,errs){
   const f=FIELDS[k],m=Maths.parse(b.p[k]);
@@ -1503,7 +1505,12 @@ function reader(b,k,scope,errs){
     if(Number.isNaN(v)||v===undefined){if(!told&&!errs.length){told=true;errs.push({id:b.id,k,msg:'The math in the yellow number has no answer. Check it for dividing by 0 or the root of a minus number.'})}v=0}
     if(f.mid&&!m.exact)v+=.5;
     if(f.int)v=f.down?Math.floor(v):Math.round(v);
-    return Math.min(f.max,Math.max(f.min,v))+0;
+    const w=Math.min(f.max,Math.max(f.min,v))+0;
+    if(bent&&w!==v&&m.vars.size&&k!=='n'&&k!=='times'&&!bent.some(q=>q.id===b.id&&q.k===k)){         // 0 or less TNT, or 0 rounds, just means none
+      const at=[...m.vars].map(q=>`${q} is ${env[q]}`).join(' and '),was=Math.round(v*100)/100;
+      bent.push({id:b.id,k,msg:k==='fuse'?v<1?`When ${at}, the fuse is ${was}, so that TNT blows up right away. Check the “${b.p[k].trim()}” in Fuse.`:`When ${at}, the fuse is ${was}. The highest is ${w}.`:`When ${at}, ${f.name} is ${was}. It stops at ${w}.`});
+    }
+    return w;
   };
 }
 function program(list,scope,errs){
@@ -1525,7 +1532,7 @@ function program(list,scope,errs){
   });
 }
 function compile(){
-  const errs=[],scripts=state.stacks.filter(hatted).map(s=>{
+  const errs=[],scripts=state.stacks.filter(hatted).sort((a,c)=>a.y-c.y||a.x-c.x).map(s=>{                 // the highest script runs first, so the order is what you see
     const p=program(s.blocks,[],errs);
     while(p.length&&(p[p.length-1].type==='wait'||p[p.length-1].type==='until'))p.pop();      // nothing left to wait for
     return p;
@@ -1863,8 +1870,8 @@ const running=()=>mode==='run'||mode==='frozen';
 function planChanged(live){
   const c=compile();let z=7;
   const dry=new Sim.Test(c.scripts,{dry:true,seed:7,...rules()});
-  dice=()=>(z=(z*1103515245+12345)&0x7fffffff)/0x7fffffff;dry.time=1;dry.script();dice=Math.random;
-  plan=dry.tnt;if(dry.world.sig!==planWorld.sig)planWorld=dry.world;planTargets=dry.targets;buried=plan.reduce((n,t)=>n+Sim.SOLID[planWorld.get(Math.floor(t.x),Math.floor(t.y+.49),Math.floor(t.z))],0);scriptsNow=c.scripts;errors=c.errs;
+  dice=()=>(z=(z*1103515245+12345)&0x7fffffff)/0x7fffffff;dry.time=1;bent=[];dry.script();dice=Math.random;const past=bent;bent=null;
+  plan=dry.tnt;if(dry.world.sig!==planWorld.sig)planWorld=dry.world;planTargets=dry.targets;buried=plan.reduce((n,t)=>n+Sim.SOLID[planWorld.get(Math.floor(t.x),Math.floor(t.y+.49),Math.floor(t.z))],0);scriptsNow=c.scripts;errors=c.errs;warns=past;
   markErrors();notes();rowsDirty=true;redraw();
   if(mode==='done')edited=true;
   if(!live||mode==='idle'&&!notice)say();
@@ -2320,14 +2327,17 @@ function draw(){
   }
   gl.enable(gl.CULL_FACE);drawPieces(E,sky,fog,false);gl.disable(gl.CULL_FACE);
 
-  const shade=[],lines=[],tags=[],px=Math.max(1,Math.round(2*DPR)),N=shown.n,live=shown.live;
+  const shade=[],lines=[],px=Math.max(1,Math.round(2*DPR)),N=shown.n,live=shown.live;
   const world=scene.world,targets=test&&!edited?test.targets:planTargets;
   /* the TNT itself */
   if(cubes.length<N*6)cubes=new Float32Array(N*6+600);
+  /* TNT in one spot has its top at exactly the same height, and the graphics card would pick a different one every frame.
+     So the first TNT is drawn a hair higher than the last (3 cm at most): the same one is always in front. */
+  const lift=.03/Math.max(1,test&&live?test.tnt.length:N);
   const ease=opt.arrows&&live?2:0,big=[],see=H/Math.tan(fov()/2)/2;
   for(let i=0,j=0;i<N;i++){
     const x=shown.x[i]-E[0],y=shown.y[i]-E[1],z=shown.z[i]-E[2],f=shown.fuse[i];
-    cubes[j++]=x;cubes[j++]=y;cubes[j++]=z;cubes[j++]=live?Sim.swell(f):.998;cubes[j++]=live&&Sim.isWhite(f)?1:0;cubes[j++]=1;
+    cubes[j++]=x;cubes[j++]=y+.03-lift*shown.id[i];cubes[j++]=z;cubes[j++]=live?Sim.swell(f):.998;cubes[j++]=live&&Sim.isWhite(f)?1:0;cubes[j++]=1;
     if(live&&N<4000){                                       // a shadow on the block right under it
       const X=Math.floor(shown.x[i]),Y=Math.floor(shown.y[i]+.01),Z=Math.floor(shown.z[i]);
       for(let b=Y-1;b>=Y-3;b--)if(Sim.SOLID[world.get(X,b,Z)]){const s=(1-(shown.y[i]-b-1)*.5)*.5;if(s>0)shade.push(x,b+1-E[1],z,s);break}
@@ -2345,21 +2355,6 @@ function draw(){
       if(p.y>opt.top+.01)lines.push(p.x-E[0],p.y-E[1],p.z-E[2],p.x-E[0],G0,p.z-E[2],...(on?[1,.83,.3,.95]:[1,1,1,lit.size>40?.12:.4]));
       /* an arrow for TNT that starts with speed: where it goes in 6 ticks */
       const v=[p.vx,p.vy-.2,p.vz];if(Math.hypot(...v)>.21)lines.push(p.x-E[0],p.y+.5-E[1],p.z-E[2],p.x+v[0]*6-E[0],p.y+.5+v[1]*6-E[1],p.z+v[2]*6-E[2],1,.83,.3,1);
-    }
-  }
-  /* Fuse numbers. TNT close together with the same fuse share one number, like "80 x200" */
-  if(opt.numbers){
-    const some=new Map();
-    for(let i=0;i<N;i++){
-      const a=[shown.x[i],shown.y[i]+.5,shown.z[i]],m=project(a);if(!m||m[0]<-40||m[0]>W+40||m[1]<-40||m[1]>H+40)continue;
-      a[1]+=.78;const q=project(a);if(!q)continue;
-      const y=Math.min(q[1],m[1]-16);if(big.some(b=>b.z<m[2]-1.2&&Math.abs(b.x-q[0])<b.r&&Math.abs(b.y-y)<b.r))continue;
-      const s=shown.num[i],far=see/m[2]*2.14<6,key=(s*2+far)*1048576+(Math.round(q[0]/18)+99)*1024+Math.round(y/12)+99,g=some.get(key);       // zoomed far out: fewer numbers, so they do not cover the TNT
-      if(g){g.y=Math.min(g.y,y);g.n++}else some.set(key,{s,x:q[0],y,n:1,far});
-    }
-    for(const g of some.values()){
-      const wide=g.far?150:44,high=g.far?110:26,t=tags.find(t=>t.s===g.s&&Math.abs(t.x-g.x)<wide&&Math.abs(t.y-g.y)<high);
-      if(t){t.x+=(g.x-t.x)*g.n/(t.n+g.n);t.y=Math.min(t.y,g.y);t.n+=g.n}else if(tags.length<150)tags.push({...g});
     }
   }
   /* X goes red, Z goes blue, from the corner of block 0,0 */
@@ -2404,16 +2399,53 @@ function draw(){
   const after=mode==='done'&&!edited&&at===null,list=after?test.blasts.slice(-400):ghosts()?plan.slice(0,400):[],lost=!live&&!cam.moving&&list.length>0&&!list.some(p=>onScreen([p.x,p.y+.5,p.z]));
   if($('#away').hidden===lost){$('#away').hidden=!lost;$('#away').textContent=after?'The blasts are out of view. Show them':'TNT is out of view. Show it'}
   if(test)for(const g of targets){const q=project([g.x,opt.top+.6,g.z]);if(q)tag(`${(test.targets.find(t=>t.id===g.id&&t.x===g.x&&t.z===g.z)||g).hits} hits`,q[0]*DPR,q[1]*DPR,px,'rgba(150,30,20,.8)')}
-  const put=[];
-  for(const t of tags.sort((a,b)=>b.y-a.y)){            // numbers that would overlap move up
-    const s=t.n>1?`${t.s} x${t.n}`:String(t.s),w=(textW(s)+5)*px,h=11*px;let x=t.x*DPR,y=t.y*DPR,o;
-    for(let i=0;i<=put.length&&(o=put.find(p=>Math.abs(p.x-x)<(p.w+w)/2&&Math.abs(p.y-y)<h));i++)y=o.y-h-1;
-    put.push({x,y,w});tag(s,x,y,px,'rgba(0,0,0,.45)');
-  }
+  if(opt.numbers)drawNumbers(px,N,big,see);
   drawAxes();if(picked)drawPeek();
 }
 /* Collects every TNT to draw: live ones, ones from the recording, or the preview. Reused by clicking and zooming. */
 const shown={n:0,live:false,size:0};let cubes=new Float32Array(600);
+/* ---- the fuse numbers ----
+   TNT close together on the screen with the same fuse share one number, like "80 x200". Every number belongs to one
+   TNT and stays with it, and the others stay in their group until they are clearly out of it. So numbers move
+   smoothly with the TNT and do not jump around, no matter how much TNT there is. */
+let groups=[],groupKey='';const member=new Int32Array(Sim.LIMIT+2);
+function indexOf(id,n){let a=0,b=n-1;while(a<=b){const m=a+b>>1,v=shown.id[m];if(v===id)return m;if(v<id)a=m+1;else b=m-1}return -1}
+function regroup(N,big,see){
+  const at=new Float32Array(N*2),far=new Uint8Array(N),by=new Map(),keep=[];           // far: 0 = not in view, 1 = near, 2 = far away
+  for(let i=0;i<N;i++){
+    const m=project([shown.x[i],shown.y[i]+.5,shown.z[i]]);if(!m||m[0]<-40||m[0]>W+40||m[1]<-40||m[1]>H+40)continue;
+    const y=Math.min(m[1]-16,m[1]-see/m[2]*.78);if(big.some(b=>b.z<m[2]-1.2&&Math.abs(b.x-m[0])<b.r&&Math.abs(b.y-y)<b.r))continue;
+    at[i*2]=m[0];at[i*2+1]=y;far[i]=see/m[2]*2.14<6?2:1;
+  }
+  const close=(g,i,k)=>Math.abs(at[g.i*2]-at[i*2])<(far[i]===2?150:44)*k&&Math.abs(at[g.i*2+1]-at[i*2+1])<(far[i]===2?110:26)*k;
+  const put=g=>{const s=shown.num[g.i],l=by.get(s);if(l)l.push(g);else by.set(s,[g]);g.n=0;keep.push(g)};
+  for(const g of groups){                                      // old numbers stay, unless their TNT is gone or two came together
+    g.i=indexOf(g.id,N);if(g.i<0||!far[g.i])continue;
+    if(!by.get(shown.num[g.i])?.some(o=>close(o,g.i,.6)))put(g);
+  }
+  const mine=new Map(keep.map(g=>[g.id,g]));
+  for(let i=0;i<N;i++){
+    if(!far[i])continue;const id=shown.id[i],s=shown.num[i];let g=mine.get(member[id]);
+    if(!g||shown.num[g.i]!==s||!close(g,i,1.35)){g=by.get(s)?.find(o=>close(o,i,1));if(!g){if(keep.length>=120)continue;g={id,i,n:0,hid:false};put(g);mine.set(id,g)}}
+    member[id]=g.id;g.n++;
+  }
+  groups=keep;
+}
+function drawNumbers(px,N,big,see){
+  const key=[mode==='idle'||mode==='done'?mode:'run',at===null?test?.time:Math.ceil(at),N,shown.live,W,H,...B.eye.map(v=>v.toFixed(2)),B.f.map(v=>v.toFixed(3))].join();
+  if(key!==groupKey){groupKey=key;regroup(N,big,see)}
+  const done=[],h=11*px;
+  for(const g of groups){
+    const i=g.i,m=i<N&&shown.id[i]===g.id?project([shown.x[i],shown.y[i]+.5,shown.z[i]]):null;if(!m)continue;
+    const num=shown.num[i],s=g.n>1?`${num} x${g.n}`:String(num),w=(textW(s)+5)*px,x=m[0]*DPR,gap=g.hid?8*DPR:0;let y=Math.min(m[1]-16,m[1]-see/m[2]*.78)*DPR,ok=true;
+    for(let up=0;;up++){                                       // another number in the way: go above it, or hide when it says the same
+      const o=done.find(p=>Math.abs(p.x-x)<(p.w+w)/2+gap&&Math.abs(p.y-y)<h+gap);if(!o)break;
+      if(o.num===num||up>5){ok=false;break}y=o.y-h-1;
+    }
+    g.hid=!ok;if(!ok)continue;done.push({x,y,w,num});tag(s,x,y,px,'rgba(0,0,0,.45)');
+  }
+}
+
 /* the preview is shown before a test, and again once you change the script afterwards */
 const ghosts=()=>mode==='idle'||mode==='done'&&edited;
 const viewWorld=()=>test&&seen?seen:planWorld;
