@@ -40,6 +40,7 @@ button,select{cursor:pointer}
 .ico.solid{fill:currentColor;stroke:none}
 
 /* ---- shelf ---- */
+.tops{display:flex;flex-direction:column;gap:8px;flex:none}
 .shelf{position:relative;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 16px 14px;gap:14px;overflow:hidden;z-index:2}
 .shelf h1{display:flex;align-items:center;gap:9px;font-size:20px;font-weight:600;letter-spacing:-.005em;line-height:1}
 .shelf h1 img{width:28px;height:28px}
@@ -146,22 +147,24 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 #settings .btn{margin-top:14px;width:100%;justify-content:center}
 
 /* ---- your examples ---- */
-#mine{width:min(320px,calc(100vw - 16px));padding:14px 14px 12px}
-#mine .save{display:flex;gap:8px}
-#mine .save input{flex:1;min-width:0;height:36px;border:1px solid var(--edge);border-radius:7px;background:var(--bench);padding:1px 11px 0;color:var(--ink)}
-#mine .save input::placeholder{color:var(--quiet)}
-#mine .save .btn{min-width:78px;justify-content:center;padding-inline:12px}
-#mine .say{color:var(--quiet);margin:10px 2px 0}
-#mine .saves{margin-top:8px}
-#mine .one{display:flex;align-items:center;gap:4px;min-height:40px}
-#mine .one+.one{border-top:1px solid var(--line)}
-#mine .one button{border:0;background:none;border-radius:6px;height:34px}
-#mine .one button:hover{background:var(--press)}
-#mine .open{flex:1;min-width:0;text-align:left;padding:1px 8px 0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#mine .x{width:34px;display:grid;place-items:center;color:var(--quiet);flex:none}
-#mine .x:hover{color:var(--stop)}
-#mine .gone span{flex:1;min-width:0;padding-left:8px;color:var(--quiet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#mine .undo{padding:1px 10px 0;font-weight:600}
+.saver{width:min(320px,calc(100vw - 16px));padding:14px 14px 12px}
+.saver .save{display:flex;gap:8px}
+.saver .save input{flex:1;min-width:0;height:36px;border:1px solid var(--edge);border-radius:7px;background:var(--bench);padding:1px 11px 0;color:var(--ink)}
+.saver .save input::placeholder{color:var(--quiet)}
+.saver .save .btn{min-width:78px;justify-content:center;padding-inline:12px}
+.saver .say{color:var(--quiet);margin:10px 2px 0}
+.saver .saves{margin-top:8px}
+.saver .one{display:flex;align-items:center;gap:4px;min-height:40px}
+.saver .one+.one{border-top:1px solid var(--line)}
+.saver .one button{border:0;background:none;border-radius:6px;height:34px}
+.saver .one button:hover{background:var(--press)}
+.saver .open{flex:1;min-width:0;text-align:left;padding:1px 8px 0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saver .x{width:34px;display:grid;place-items:center;color:var(--quiet);flex:none}
+.saver .x:hover{color:var(--stop)}
+.saver .gone span{flex:1;min-width:0;padding-left:8px;color:var(--quiet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saver .undo{padding:1px 10px 0;font-weight:600}
+.saver .steps{margin:12px 0 2px;padding:10px 0 0 20px;border-top:1px solid var(--line);color:var(--quiet)}
+.saver .steps li{margin:0 0 6px;padding-left:2px}
 
 /* ---- stage ---- */
 .stage{position:relative;z-index:3;display:grid;grid-template-rows:auto minmax(0,1fr) auto clamp(84px,calc(var(--part,30)*1%),calc(100% - 290px));background:var(--panel);border-left:1px solid var(--line);min-width:0;min-height:0}
@@ -302,7 +305,9 @@ body.sizing,body.sizing *{cursor:inherit!important}
   .shelf-blocks{flex-flow:row wrap;gap:9px 10px;overflow:visible;margin:0;padding:0}
   .set{display:contents}
   .shelf .block{flex:none;zoom:.8}
-  .shelf .btn.wide{width:auto;align-self:flex-start}
+  .shelf .btn.wide{width:auto}
+  .tops{gap:6px}
+  #tolite .long{display:none}
   .bin{flex-direction:row;justify-content:center;padding:0}
   #help{display:none}
 }
@@ -322,7 +327,10 @@ body.sizing,body.sizing *{cursor:inherit!important}
 <div class="app">
   <aside class="shelf" id="shelf" aria-label="Blocks">
     <h1><img alt="" draggable="false" data-tnt><span>TNTSIM</span><button class="gear" id="gear" aria-label="Settings" title="Settings" aria-expanded="false"><svg class="ico" viewBox="0 0 18 18"><path d="M7.6 2.2h2.8l.4 1.9 1.3.75 1.85-.6 1.4 2.4-1.45 1.3v1.5l1.45 1.3-1.4 2.4-1.85-.6-1.3.75-.4 1.9H7.6l-.4-1.9-1.3-.75-1.85.6-1.4-2.4 1.45-1.3v-1.5L2.65 6.65l1.4-2.4 1.85.6 1.3-.75z"/><circle cx="9" cy="8.7" r="2.2"/></svg></button></h1>
+    <div class="tops">
     <button class="btn wide" id="examples" aria-haspopup="dialog" aria-expanded="false">Examples</button>
+    <button class="btn wide" id="tolite" aria-haspopup="dialog" aria-expanded="false" title="Save this payload as a file, to test it in Minecraft"><span class="long">Save for&nbsp;</span>Litematica</button>
+    </div>
     <div class="shelf-blocks" id="shelf-blocks"></div>
     <div class="bin" aria-hidden="true">
       <svg class="ico" viewBox="0 0 18 18"><path d="M3 5h12M7 5V3h4v2M4.5 5l.8 10h7.4l.8-10M7.5 8v4.5M10.5 8v4.5"/></svg>
@@ -399,7 +407,8 @@ body.sizing,body.sizing *{cursor:inherit!important}
     </div>
   </section>
 </div>
-<div id="mine" class="panel" role="dialog" aria-label="Your examples" tabindex="-1" hidden></div>
+<div id="mine" class="panel saver" role="dialog" aria-label="Your examples" tabindex="-1" hidden></div>
+<div id="lite" class="panel saver" role="dialog" aria-label="Save for Litematica" tabindex="-1" hidden></div>
 <div id="settings" class="panel" role="dialog" aria-label="Settings" tabindex="-1" hidden></div>
 <div id="drag" aria-hidden="true"></div>
 <div class="menu" id="menu" role="menu" hidden></div>
@@ -760,14 +769,16 @@ const Sim=(()=>{
         case 'freeze': T.freeze=true;break;
         case 'push':{
           if(T.dry)break;                             // the preview shows how TNT starts
+          if(T.events)T.events.push({t:T.time,k:'push',nth:b.who==='all'?0:mine.nth||-1,mx:b.mx(env),my:b.my(env),mz:b.mz(env)});
           for(const t of b.who==='all'?T.act:mine.last)if(!t.gone){t.vx+=b.mx(env);t.vy+=b.my(env);t.vz+=b.mz(env);t.halt=false}
           break}
-        case 'stop': if(!T.dry)for(const t of b.who==='all'?T.act:mine.last)t.vx=t.vy=t.vz=0;break;
+        case 'stop': if(T.events)T.events.push({t:T.time,k:'stop',nth:b.who==='all'?0:mine.nth||-1});if(!T.dry)for(const t of b.who==='all'?T.act:mine.last)t.vx=t.vy=t.vz=0;break;
         case 'box': if(T.dry&&!b.on&&!T.early)break;  // the preview keeps blocks that are removed later
-          if(!T.world.fill([b.x(env),b.y(env),b.z(env)],[b.x2(env),b.y2(env),b.z2(env)],b.hollow,b.on?b.block??ID.obsidian:0))T.boxFull=true;break;
+          {const p=[b.x(env),b.y(env),b.z(env)],q=[b.x2(env),b.y2(env),b.z2(env)];if(T.events)T.events.push({t:T.time,k:'fill',a:p.map((v,i)=>Math.min(v,q[i])),b:p.map((v,i)=>Math.max(v,q[i])),hollow:b.hollow,block:b.on?BLOCKS[b.block??ID.obsidian].key:'air'});
+          if(!T.world.fill(p,q,b.hollow,b.on?b.block??ID.obsidian:0))T.boxFull=true}break;
         case 'target': T.targets.push({x:b.x(env),z:b.z(env),r:b.r(env),hits:0,id:b.id});break;
         default:{                                     // spawn, ring, stack
-          const n=b.n(env);mine.last=[];
+          const n=b.n(env);mine.last=[];mine.nth=0;
           for(let q=0;q<n;q++){
             const o={id:b.id,x:b.x(env),y:b.y(env),z:b.z(env),fuse:b.fuse(env),cx:b.cx,cy:b.cy,cz:b.cz,mx:b.mx(env),my:b.my(env),mz:b.mz(env),power:b.power(env),grav:b.grav};
             if(b.type==='ring'){
@@ -776,6 +787,7 @@ const Sim=(()=>{
             }else if(b.type==='stack'){o.y+=q*b.gap(env);o.fuse=Math.max(1,o.fuse+q*b.step(env))}
             const t=T.add(o);if(!t)break;
             t.halt=T.halt&&!o.mx&&!o.my&&!o.mz;           // TNT that was given a motion keeps it
+            if(T.events)T.events.push({t:T.time,k:'tnt',...o,halt:t.halt,nth:mine.nth||(mine.nth=++T.groups)});
             T.act.push(t);mine.last.push(t);
           }
         }
@@ -812,10 +824,10 @@ const Sim=(()=>{
     /* halt: spawned TNT moves for 1 tick and then loses its speed, like a payload that arrives from an orbital strike cannon
        world: {ground,top} - breaks: do blasts break blocks - loaded: how many chunks around 0,0 are loaded, 0 = all
        exact: use the random numbers in the same order as the game, to compare with it */
-    constructor(scripts,{seed,world,breaks=true,loaded=0,halt=false,dry=false,exact=false,paths=true}={}){
+    constructor(scripts,{seed,world,breaks=true,loaded=0,halt=false,dry=false,exact=false,paths=true,events=false}={}){
       Object.assign(this,{dry,paths,breaks,halt,loaded,exact,rng:new Random(seed),time:0,next:0,busy:false,tnt:[],act:[],fresh:[],blasts:[],targets:[],steps:0,fastest:0,highest:-Infinity,broken:0,deepest:Infinity,lit:0,
         full:false,boxFull:false,tooBig:false,freeze:false,early:true,world:world instanceof World?world:new World(world)});
-      this.world.log=dry?null:[];this.world.rng=this.rng;
+      this.world.log=dry?null:[];this.world.rng=this.rng;this.events=events?[]:null;this.groups=0;      // events: a list of what the script does and when, for the Litematica file
       this.threads=scripts.map(s=>{const mine={last:[]};return{g:play(s,{},this,mine),wait:null,over:false}});
     }
     get live(){return this.act.length}
@@ -1058,6 +1070,126 @@ function backgroundEngine(){
     if(T)return;const K=v=>()=>v,sp=(n,f,c)=>({type:'spawn',id:'a',n:K(n),x:K(.5),y:K(12),z:K(.5),fuse:K(f),cx:c,cy:false,cz:c,mx:K(0),my:K(0),mz:K(0),power:K(4),grav:true});
     const t=new Sim.Test([[{type:'repeat',n:K(3),v:'i',kids:[sp(24,40,false),sp(1,20,true)]}]],{seed:1,paths:false}),h={tnt:0,blasts:0};while(!t.done){t.tick();packTick(t,h)}
   },60);
+}
+</script>
+
+<script id="export">
+/* ============================================================
+   Saves a payload as a Litematica file: a small machine of command blocks with a button.
+   Paste it in creative and press the button: the same TNT appears in the real game, in the same order,
+   with the same fuses. Blasts can not break command blocks, and the button comes back by itself.
+   ============================================================ */
+const EAST=20;                                              // the payload lands this far east of the button, so the machine is not in the way
+const LITE={data:5023,version:7,most:3000};                 // Minecraft 26.3
+
+/* What the script does, tick by tick. Math, random numbers and "Wait until" are worked out by running it. */
+function payloadEvents(stacks,rules,seed){
+  const {scripts,errs}=compileStacks(stacks),T=new Sim.Test(scripts,{...rules,seed,paths:false,events:true}),has=l=>l.some(b=>b.type==='until'||b.kids&&has(b.kids)),live=scripts.some(has),end=Date.now()+20000;
+  while(T.threads.some(h=>!h.over)&&T.time<100000&&Date.now()<end){if(live)T.tick();else{T.time++;T.script()}}
+  return{events:T.events,errs,cut:T.threads.some(h=>!h.over)||T.tooBig||T.full};
+}
+/* The commands. main: everything that happens when the button is pressed. later: what happens some ticks after it. */
+function payloadCommands(events,top){
+  const num=v=>String(+v.toFixed(6)),rel=(x,y,z)=>`~${num(x)} ~${num(y)} ~${num(z)}`,HERE='@e[type=marker,tag=tntsim_here,limit=1]',MANY='tag=tntsim_m',mid=v=>v-.5;
+  const steps=[];let most=0;const names=events.some(e=>(e.k==='push'||e.k==='stop')&&e.nth>0);
+  /* TNT that stops after 1 tick is made as it is after that tick. So it is made one tick later, with one tick less fuse. */
+  const slot=e=>e.k==='tnt'&&e.halt&&e.fuse>1?e.t+1:e.t;
+  const same=(a,b)=>a.k==='tnt'&&b.k==='tnt'&&['t','x','y','z','fuse','cx','cy','cz','mx','my','mz','power','grav','halt'].every(q=>a[q]===b[q])&&(!names||a.nth===b.nth);
+  const groups=[];for(const e of events){const l=groups[groups.length-1];if(l&&same(l[0],e))l[1]++;else groups.push([e,1])}
+  const add=(t,...c)=>{for(const q of c)steps.push([t,q])};
+  /* the same command for n TNT: once for each of n helpers */
+  const crowd=(t,n,make,before)=>{while(n>0){const k=Math.min(n,512);if(before)add(t,before);if(k>1||before)most=Math.max(most,k);add(t,make(k));n-=k}};
+  const each=k=>`as @e[type=marker,${MANY},limit=${k}] `;
+  for(const [e,n] of groups){
+    const t=slot(e);
+    if(e.k==='fill'){
+      /* /fill takes 32,768 blocks at a time, so big ones are cut into slices */
+      const [x,y,z]=e.a,[X,Y,Z]=e.b,put=(a,b,c,A,B,C)=>{const area=(A-a+1)*(C-c+1),h=Math.max(1,Math.floor(32768/area));if(area>32768){const m=a+A>>1;if(A-a>=C-c){put(a,b,c,m,B,C);put(m+1,b,c,A,B,C)}else{const q=c+C>>1;put(a,b,c,A,B,q);put(a,b,q+1,A,B,C)}return}
+        for(let v=b;v<=B;v+=h)add(t,`execute at ${HERE} run fill ${rel(a,v-top,c)} ${rel(A,Math.min(B,v+h-1)-top,C)} ${e.block}`)};
+      if(!e.hollow)put(x,y,z,X,Y,Z);
+      else if((X-x+1)*(Y-y+1)*(Z-z+1)<=32768)add(t,`execute at ${HERE} run fill ${rel(x,y-top,z)} ${rel(X,Y-top,Z)} ${e.block} outline`);
+      else{put(x,y,z,X,y,Z);put(x,Y,z,X,Y,Z);put(x,y,z,x,Y,Z);put(X,y,z,X,Y,Z);put(x,y,z,X,Y,z);put(x,y,Z,X,Y,Z)}
+      continue;
+    }
+    if(e.k!=='tnt'){
+      if(e.nth<0)continue;const who=`@e[type=tnt,tag=tntsim${e.nth?`,tag=tntsim_${e.nth}`:''}]`;
+      if(e.k==='stop')add(t,`execute as ${who} run data merge entity @s {Motion:[0d,0d,0d]}`);
+      else['mx','my','mz'].forEach((q,i)=>{const v=Math.round(e[q]*1e6);if(!v)return;add(t,`execute as ${who} store result score @s tntsim run data get entity @s Motion[${i}] 1000000`,`scoreboard players ${v>0?'add':'remove'} ${who} tntsim ${Math.abs(v)}`,`execute as ${who} store result entity @s Motion[${i}] double 0.000001 run scoreboard players get @s tntsim`)});
+      continue;
+    }
+    const early=e.halt&&e.fuse>1,up=e.cy?0:Math.fround(.2),x=mid(e.x),y=e.y-top+(early?up-.04:0),z=mid(e.z),drift=!e.cx||!e.cz,own=e.mx||e.my||e.mz;
+    const tags=`Tags:["tntsim"${names?`,"tntsim_${e.nth}"`:''}]`,rest=(e.power===4?'':`,explosion_power:${num(e.power)}f`)+(e.grav===false?',NoGravity:1b':''),fuse=e.fuse-(early?1:0);
+    const nbt=(a,b,c)=>`{fuse:${fuse}s${a||b||c?`,Motion:[${num(a)}d,${num(b)}d,${num(c)}d]`:''}${rest},${tags}}`;
+    if(!drift)crowd(t,n,k=>`execute ${k>1?each(k):''}at ${HERE} run summon tnt ${rel(x,y,z)} ${early?nbt(0,0,0):nbt(e.mx,up+e.my,e.mz)}`);
+    else if(early&&!e.cx&&!e.cz)                             // every helper looks in its own random direction: 0.02 blocks that way
+      crowd(t,n,k=>`execute ${each(k)}at ${HERE} positioned ${rel(x,y,z)} rotated as @s run summon tnt ^ ^ ^0.02 ${nbt(0,0,0)}`,`execute as @e[type=marker,${MANY}] store result entity @s Rotation[0] float 0.01 run random value 0..35999`);
+    else if(!early&&!own){                                   // normal TNT: let the game light a TNT block, so the drift is the game's own
+      const b=[Math.floor(e.x),Math.floor(e.y),Math.floor(e.z)],at=`at ${HERE} positioned ${rel(b[0],b[1]-top,b[2])}`,off=[mid(e.x)-b[0],e.y-b[1],mid(e.z)-b[2]],now=`@e[type=tnt,tag=!tntsim,distance=..2]`;
+      add(t,`execute ${at} run setblock ~ ~1 ~ redstone_block`);crowd(t,n,k=>`execute ${k>1?each(k):''}${at} run setblock ~ ~ ~ tnt`);add(t,`execute ${at} run setblock ~ ~1 ~ air`);
+      if(off.some(v=>Math.abs(v)>1e-9))add(t,`execute ${at} as ${now} at @s run tp @s ${rel(...off)}`);
+      if(e.cx)add(t,`execute ${at} as ${now} run data modify entity @s Motion[0] set value 0d`);if(e.cz)add(t,`execute ${at} as ${now} run data modify entity @s Motion[2] set value 0d`);if(e.cy)add(t,`execute ${at} as ${now} run data modify entity @s Motion[1] set value 0d`);
+      add(t,`execute ${at} as ${now} run data merge entity @s {fuse:${fuse}s${rest},${tags}}`);
+    }else{                                                   // drift on one side only, or with its own motion: up to 16 directions
+      const d=Math.min(n,16);for(let q=0;q<d;q++){const a=(q+.5)/d*2*Math.PI,s=e.cx?0:-Math.sin(a)*.02,c=e.cz?0:-Math.cos(a)*.02,k=Math.floor(n/d)+(q<n%d?1:0);crowd(t,k,m=>`execute ${m>1?each(m):''}at ${HERE} run summon tnt ${rel(x+(early?s:0),y,z+(early?c:0))} ${early?nbt(0,0,0):nbt(s+e.mx,up+e.my,c+e.mz)}`)}
+    }
+  }
+  if(!steps.length)return{main:[],later:[],ticks:0,first:1};
+  const order=steps.map((s,i)=>[s[0],i,s[1]]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]),first=order[0][0],last=order[order.length-1][0];
+  const main=[
+    `execute align xyz run summon marker ~${EAST}.5 ~-1 ~0.5 {Tags:["tntsim_here"]}`,                                 // the middle of the payload
+    'scoreboard objectives add tntsim dummy',
+    'execute store result score #log tntsim run gamerule command_block_output','gamerule command_block_output false',      // no thousands of lines in the chat
+    'kill @e[tag=tntsim]',`tag @e[type=marker,tag=tntsim_here] add tntsim`];
+  if(most){main.push(`execute at ${HERE} run summon marker ~ ~ ~ {Tags:["tntsim","tntsim_m"]}`);for(let k=1;k<most;k*=2)main.push(`execute as @e[type=marker,${MANY}] at @s run summon marker ~ ~ ~ {Tags:["tntsim","tntsim_m"]}`)}
+  const end=['kill @e[type=marker,tag=tntsim]','execute if score #log tntsim matches 1 run gamerule command_block_output true'],later=[];
+  for(const [t,,c] of order)(t===first?main:later).push(t===first?c:c.startsWith('execute ')?`execute if score #on tntsim matches 1 if score #t tntsim matches ${t-first} ${c.slice(8)}`:`execute if score #on tntsim matches 1 if score #t tntsim matches ${t-first} run ${c}`);
+  if(!later.length)main.push(...end);
+  else{
+    main.push('execute store result score #start tntsim run time query gametime','scoreboard players set #on tntsim 1');
+    later.unshift('execute store result score #t tntsim run time query gametime','scoreboard players operation #t tntsim -= #start tntsim');
+    const w=`execute if score #on tntsim matches 1 if score #t tntsim matches ${last-first}.. `;later.push(w+'run '+end[0],w+end[1].slice(8),w+'run scoreboard players set #on tntsim 0');
+  }
+  return{main,later,ticks:last-first,first};
+}
+
+/* ---- the file: Minecraft's own data format, packed as gzip ---- */
+function nbtWriter(){
+  let b=new Uint8Array(4096),n=0,v=new DataView(b.buffer);const text=new TextEncoder();
+  const room=k=>{if(n+k>b.length){const c=new Uint8Array(Math.max(b.length*2,n+k));c.set(b);b=c;v=new DataView(b.buffer)}};
+  const w={byte(x){room(1);v.setInt8(n,x);n++},short(x){room(2);v.setInt16(n,x);n+=2},int(x){room(4);v.setInt32(n,x);n+=4},long(x){room(8);v.setBigInt64(n,BigInt.asIntN(64,BigInt(x)));n+=8},
+    str(s){const t=text.encode(s);room(t.length+2);v.setUint16(n,t.length);n+=2;b.set(t,n);n+=t.length},done:()=>b.slice(0,n)};
+  const ID={byte:1,int:3,long:4,str:8,list:9,map:10,longs:12};
+  /* a value is [kind, value]; a list is ['list', kind, values] */
+  w.put=([k,x,l])=>{if(k==='map'){for(const q in x){w.byte(ID[x[q][0]]);w.str(q);w.put(x[q])}w.byte(0)}else if(k==='list'){w.byte(l.length?ID[x]:0);w.int(l.length);for(const q of l)w.put([x,q])}else if(k==='longs'){w.int(x.length);for(const q of x)w.long(q)}else w[k](x)};
+  w.root=m=>{w.byte(10);w.str('');w.put(['map',m]);return w.done()};return w;
+}
+function gzip(d){
+  let c=-1;const T=gzip.t||=Uint32Array.from({length:256},(_,i)=>{for(let k=0;k<8;k++)i=i&1?i>>>1^0xEDB88320:i>>>1;return i});for(const x of d)c=T[(c^x)&255]^c>>>8;c=~c>>>0;
+  const parts=Math.max(1,Math.ceil(d.length/65535)),o=new Uint8Array(18+d.length+parts*5),v=new DataView(o.buffer);o.set([31,139,8,0,0,0,0,0,0,255]);let n=10;
+  for(let i=0;i<parts;i++){const p=d.subarray(i*65535,(i+1)*65535);o[n]=i===parts-1?1:0;v.setUint16(n+1,p.length,true);v.setUint16(n+3,~p.length&65535,true);o.set(p,n+5);n+=5+p.length}
+  v.setUint32(n,c,true);v.setUint32(n+4,d.length,true);return o;
+}
+/* Two layers. Below: the block that keeps the button there, then the commands for later ticks, on obsidian.
+   On top: the block under the button, then a row of command blocks that winds back and forth. */
+function payloadLitematic({main,later},name,info){
+  const wide=Math.max(2,Math.ceil(Math.sqrt(Math.max(main.length,later.length+1)))),deep=Math.max(1,Math.ceil(Math.max(main.length,later.length+1)/wide)),X=wide,Y=3,Z=deep;
+  const names=[],states=[],cells=new Uint16Array(X*Y*Z),tiles=[];
+  const state=(id,props={})=>{const k=id+JSON.stringify(props);let i=names.indexOf(k);if(i<0){i=names.push(k)-1;states.push({Name:['str','minecraft:'+id],...(Object.keys(props).length?{Properties:['map',Object.fromEntries(Object.entries(props).map(([a,b])=>[a,['str',b]]))]}:{})})}return i};
+  state('air');const put=(x,y,z,s)=>{cells[(y*Z+z)*X+x]=s};
+  const row=(list,y,kinds)=>list.forEach((c,i)=>{
+    const z=Math.floor(i/X),odd=z%2,x=odd?X-1-i%X:i%X,turn=i%X===X-1,kind=kinds(i);
+    put(x,y,z,state(kind,{conditional:'false',facing:turn&&i<list.length-1?'south':odd?'west':'east'}));
+    tiles.push({x:['int',x],y:['int',y],z:['int',z],id:['str','minecraft:command_block'],Command:['str',c],auto:['byte',kind==='command_block'?0:1],powered:['byte',0],conditionMet:['byte',1],UpdateLastExecution:['byte',1],TrackOutput:['byte',0],SuccessCount:['int',0]});
+  });
+  for(let z=0;z<Z;z++)for(let x=0;x<X;x++)put(x,0,z,state('obsidian'));
+  row([`execute if block ~ ~2 ~ air run setblock ~ ~2 ~ stone_button[face=floor]`,...later],0,i=>i?'chain_command_block':'repeating_command_block');
+  row(main,1,i=>i?'chain_command_block':'command_block');put(0,2,0,state('stone_button',{face:'floor',facing:'north',powered:'false'}));
+  const bits=Math.max(2,32-Math.clz32(states.length-1)),longs=new BigUint64Array(Math.ceil(cells.length*bits/64));
+  cells.forEach((v,i)=>{const at=i*bits,a=at>>6,s=BigInt(at&63);longs[a]|=BigInt(v)<<s;if((at&63)+bits>64)longs[a+1]|=BigInt(v)>>64n-s});
+  const xyz=(x,y,z)=>['map',{x:['int',x],y:['int',y],z:['int',z]}],now=Date.now(),blocks=cells.reduce((a,v)=>a+(v?1:0),0);
+  return gzip(nbtWriter().root({MinecraftDataVersion:['int',LITE.data],Version:['int',LITE.version],SubVersion:['int',1],
+    Metadata:['map',{Name:['str',name],Author:['str',''],Description:['str',info],RegionCount:['int',1],TotalVolume:['int',cells.length],TotalBlocks:['int',blocks],TimeCreated:['long',now],TimeModified:['long',now],EnclosingSize:xyz(X,Y,Z)}],
+    Regions:['map',{[name]:['map',{Position:xyz(0,0,0),Size:xyz(X,Y,Z),BlockStatePalette:['list','map',states],BlockStates:['longs',longs],TileEntities:['list','map',tiles],Entities:['list','map',[]],PendingBlockTicks:['list','map',[]],PendingFluidTicks:['list','map',[]]}]}]}));
 }
 </script>
 
@@ -1464,6 +1596,7 @@ addEventListener('pointerdown',ev=>{
   if(!menu.hidden&&!ev.target.closest('#menu'))closeMenu();
   if(!panel.hidden&&!ev.target.closest('#settings,#gear,#view,.controls'))openSettings(false);
   if(!mine.hidden&&!ev.target.closest('#mine,#examples'))openMine(false);
+  if(!lite.hidden&&!ev.target.closest('#lite,#tolite'))openLite(false);
   if(!ev.isPrimary)return;
   if(press)letGo(true);
   quietClick=false;
@@ -1582,8 +1715,9 @@ addEventListener('keydown',ev=>{
   }
   if(ev.key==='Escape'&&!panel.hidden){openSettings(false,true);return}
   if(ev.key==='Escape'&&!mine.hidden){openMine(false,true);return}
+  if(ev.key==='Escape'&&!lite.hidden){openLite(false,true);return}
   if(ev.key==='Escape'&&!typing&&menu.hidden&&$('.app').classList.contains('full')){fullSize(false);return}
-  if(drag||!menu.hidden||t.closest?.('#settings,#mine')||t.matches?.('input:not([type=radio]):not([type=range]),select'))return;
+  if(drag||!menu.hidden||t.closest?.('#settings,#mine,#lite')||t.matches?.('input:not([type=radio]):not([type=range]),select'))return;
   if(!mod&&!ev.altKey&&viewKey(ev))return;
   if(mod&&key==='z'){ev.preventDefault();ev.shiftKey?travel(future,past):travel(past,future)}
   else if(mod&&key==='y'){ev.preventDefault();travel(future,past)}
@@ -1646,6 +1780,38 @@ function openMine(on,refocus){
   else if(refocus)$('#examples').focus();
 }
 $('#examples').onclick=()=>openMine(mine.hidden);
+
+/* ---- save the payload as a Litematica file ---- */
+const lite=$('#lite');
+/* works out the machine for this script: the commands, or why it can not be made */
+function makeLite(){
+  const {events,errs,cut}=payloadEvents(JSON.parse(JSON.stringify(state.stacks)),rules(),Math.floor(Math.random()*2**47));
+  if(errs.length)return{problem:errs[0].msg};
+  const tnt=events.filter(e=>e.k==='tnt').length;if(!tnt)return{problem:'Your script has no TNT yet. Snap a Spawn TNT block under “When test starts”.'};
+  if(cut)return{problem:'This script runs too long or makes too much TNT for a file. Use fewer repeats or shorter waits.'};
+  const c=payloadCommands(events,opt.top),n=c.main.length+c.later.length;
+  if(n>LITE.most)return{problem:`This payload needs ${many(n)} command blocks. The most is ${many(LITE.most)}. Math in X, Y, Z or Fuse, and turning off “TNT stops 1 tick after it spawns”, need more of them.`};
+  return{...c,tnt,blocks:n+1};
+}
+function showLite(){
+  const m=makeLite(),form=el('form','save'),name=el('input'),go=el('button','btn'),say=el('p','say');
+  name.type='text';name.maxLength=60;name.value=lite.dataset.name||'TNTSIM payload';name.setAttribute('aria-label','Name of the file');name.autocomplete='off';name.spellcheck=false;name.disabled=go.disabled=!!m.problem;
+  go.textContent='Save';form.append(name,go);say.setAttribute('role','status');say.textContent=m.problem||`${many(m.tnt)} TNT, made by ${many(m.blocks)} command blocks and a button.`;
+  form.onsubmit=ev=>{
+    ev.preventDefault();const title=name.value.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').trim().replace(/[. ]+$/,'')||'TNTSIM payload';lite.dataset.name=title;
+    const data=payloadLitematic(m,title,`Made with TNTSIM for Minecraft 26.3. Paste it on the ground in creative, then press the button. The payload lands ${EAST} blocks east of it.`);
+    const a=el('a'),url=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));a.href=url;a.download=title+'.litematic';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),20000);
+    say.textContent=`Saved “${title}.litematic”.`;
+  };
+  const steps=el('ol','steps');for(const t of ['Put the file in the schematics folder of Minecraft 26.3.','In a creative world with cheats, paste it with Litematica on flat ground, where there is only air.',`Press the button on top. The payload lands ${EAST} blocks to the east (X +${EAST}). Press it again to test again.`]){const l=el('li');l.textContent=t;steps.append(l)}
+  lite.replaceChildren(form,say);if(!m.problem)lite.append(steps);
+}
+function openLite(on,refocus){
+  lite.hidden=!on;$('#tolite').setAttribute('aria-expanded',on);
+  if(on){showLite();putUnder(lite,$('#tolite'));lite.focus()}
+  else if(refocus)$('#tolite').focus();
+}
+$('#tolite').onclick=()=>openLite(lite.hidden);
 </script>
 
 <script id="world">/* ============================================================ drawing real blocks
@@ -2772,7 +2938,7 @@ for(const b of [$('#bar'),$('#bar2')]){
 function fullSize(on){
   $('.app').classList.toggle('full',on);const b=$('#full');b.setAttribute('aria-pressed',on);b.querySelector('.word').textContent=on?'Exit full size':'Full size';
   b.title=on?'Show the blocks again (Esc)':'Make the 3D view fill the window';$('#full-ico').setAttribute('d',on?'M7 3v4H3M15 7h-4V3M11 15v-4h4M3 11h4v4':'M3 7V3h4M11 3h4v4M15 11v4h-4M7 15H3v-4');
-  if(on){openSettings(false);openMine(false)}
+  if(on){openSettings(false);openMine(false);openLite(false)}
   rowsDirty=true;redraw();
 }
 $('#full').onclick=()=>fullSize(!$('.app').classList.contains('full'));
@@ -2828,7 +2994,7 @@ function openSettings(on,refocus){
   else if(refocus)$('#gear').focus();
 }
 $('#gear').onclick=()=>openSettings(panel.hidden);
-addEventListener('resize',()=>{if(!panel.hidden)putUnder(panel,$('#gear'));if(!mine.hidden)putUnder(mine,$('#examples'))});
+addEventListener('resize',()=>{if(!panel.hidden)putUnder(panel,$('#gear'));if(!mine.hidden)putUnder(mine,$('#examples'));if(!lite.hidden)putUnder(lite,$('#tolite'))});
 
 /* ---- main loop ---- */
 let last=0,pacc=1,fresh=false,pathsFor=null;      // fresh: the first frame after Start or unfreeze is always exactly 1 tick

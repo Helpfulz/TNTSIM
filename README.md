@@ -4,6 +4,10 @@ Test Minecraft TNT payloads in your browser: nukes, stab shots, rings and swing.
 
 It is one file, `index.html`. You can also download it and open it without internet.
 
+## Test it in the real game
+
+**Save for Litematica** saves your payload as a `.litematic` file for Minecraft Java 26.3: a small machine of command blocks with a button. Paste it on the ground in a creative world and press the button. The payload lands 20 blocks to the east.
+
 ## What it copies from Minecraft Java 26.3
 
 - How TNT moves, falls and bumps into blocks
