@@ -717,7 +717,7 @@ const Sim=(()=>{
     const a=rng.double()*TURN;
     return {id:0,x:o.x,y:o.y,z:o.z,px:o.x,py:o.y,pz:o.z,
       vx:(o.cx?0:-Math.sin(a)*KICK)+(o.mx||0), vy:(o.cy?0:HOP)+(o.my||0), vz:(o.cz?0:-Math.cos(a)*KICK)+(o.mz||0),
-      fuse:o.fuse,born:0,cell:NaN,slot:0,power:o.power??4,grav:o.grav!==false,ground:false,stuck:false,gone:false,speed:0,path:null,src:o.id,up:o.cy?0:HOP,halt:false};
+      fuse:o.fuse,born:0,cell:NaN,slot:0,power:o.power??4,grav:o.grav!==false,ground:false,stuck:false,gone:false,speed:0,path:null,src:o.id,up:o.cy?0:HOP};
   }
   const same=(a,b)=>Math.abs(b-a)<f32(1e-5),SLOW=f32(.05),BOUNCY=f32(.8);
   function tickTnt(t,w,explode){
@@ -749,6 +749,14 @@ const Sim=(()=>{
     if(t.fuse<=0){t.gone=true;explode?.(t)}
   }
 
+  /* TNT that stops by itself: it makes the move of its first tick at once and then has no speed, only the bit that gravity takes back
+     in its first tick. So it stands still, but like all TNT in the game it can be pushed by blasts right away. */
+  function settle(t,w){
+    const {fuse,x,y,z}=t;t.fuse=9;tickTnt(t,w);
+    t.fuse=fuse;t.px=x;t.py=y;t.pz=z;t.vx=t.vz=t.speed=0;t.vy=t.grav?GRAVITY:0;t.ground=t.stuck=false;
+  }
+  const boxedIn=(t,w)=>collide(t,w,KICK,0,0)[0]!==KICK||collide(t,w,-KICK,0,0)[0]!==-KICK||collide(t,w,0,0,KICK)[2]!==KICK||collide(t,w,0,0,-KICK)[2]!==-KICK;
+
   /* ---------- a whole test ---------- */
   /* Scripts are lists of steps. Every number in a step is a function of the loop counters,
      so "i*2" can be worked out again each time round. */
@@ -770,7 +778,7 @@ const Sim=(()=>{
         case 'push':{
           if(T.dry)break;                             // the preview shows how TNT starts
           if(T.events)T.events.push({t:T.time,k:'push',nth:b.who==='all'?0:mine.nth||-1,mx:b.mx(env),my:b.my(env),mz:b.mz(env)});
-          for(const t of b.who==='all'?T.act:mine.last)if(!t.gone){t.vx+=b.mx(env);t.vy+=b.my(env);t.vz+=b.mz(env);t.halt=false}
+          for(const t of b.who==='all'?T.act:mine.last)if(!t.gone){t.vx+=b.mx(env);t.vy+=b.my(env);t.vz+=b.mz(env)}
           break}
         case 'stop': if(T.events)T.events.push({t:T.time,k:'stop',nth:b.who==='all'?0:mine.nth||-1});if(!T.dry)for(const t of b.who==='all'?T.act:mine.last)t.vx=t.vy=t.vz=0;break;
         case 'box': if(T.dry&&!b.on&&!T.early)break;  // the preview keeps blocks that are removed later
@@ -786,8 +794,8 @@ const Sim=(()=>{
               o.x+=round(c)*r;o.z+=round(s)*r;o.mx+=round(c)*out;o.mz+=round(s)*out;
             }else if(b.type==='stack'){o.y+=q*b.gap(env);o.fuse=Math.max(1,o.fuse+q*b.step(env))}
             const t=T.add(o);if(!t)break;
-            t.halt=T.halt&&!o.mx&&!o.my&&!o.mz;           // TNT that was given a motion keeps it
-            if(T.events)T.events.push({t:T.time,k:'tnt',...o,halt:t.halt,nth:mine.nth||(mine.nth=++T.groups)});
+            const still=T.halt&&!o.mx&&!o.my&&!o.mz,tight=still&&T.events&&boxedIn(t,T.world);if(still)settle(t,T.world);      // TNT that was given a motion keeps it
+            if(T.events)T.events.push({t:T.time,k:'tnt',...o,halt:still,tight,dy:t.y-o.y,nth:mine.nth||(mine.nth=++T.groups)});
             T.act.push(t);mine.last.push(t);
           }
         }
@@ -809,7 +817,7 @@ const Sim=(()=>{
   function shove(all,cx,cy,cz,reach,w){
     const far=reach*reach*1.000001;
     for(let i=0,n=all.length;i<n;i++){
-      const t=all[i];if(t.gone||t.halt)continue;                       // still arriving: a blast can not push it yet
+      const t=all[i];if(t.gone)continue;
       const dx=t.x-cx,dy=t.y-cy,dz=t.z-cz,sq=dx*dx+dy*dy+dz*dz;
       if(sq>far)continue;
       const len=Math.sqrt(sq),d=len/reach;
@@ -821,7 +829,7 @@ const Sim=(()=>{
   }
 
   class Test{
-    /* halt: spawned TNT moves for 1 tick and then loses its speed, like a payload that arrives from an orbital strike cannon
+    /* halt: spawned TNT moves for 1 tick and then loses the speed it was lit with, like a payload that arrives from an orbital strike cannon
        world: {ground,top} - breaks: do blasts break blocks - loaded: how many chunks around 0,0 are loaded, 0 = all
        exact: use the random numbers in the same order as the game, to compare with it */
     constructor(scripts,{seed,world,breaks=true,loaded=0,halt=false,dry=false,exact=false,paths=true,events=false}={}){
@@ -866,7 +874,7 @@ const Sim=(()=>{
       while(this.next<all.length){
         const t=all[this.next++];
         if(this.asleep(t)){t.px=t.x;t.py=t.y;t.pz=t.z;t.speed=0;if(t.path)t.path.push(t.x,t.y,t.z);continue}
-        tickTnt(t,this.world,boom);if(t.halt){t.halt=false;t.vx=t.vy=t.vz=0}
+        tickTnt(t,this.world,boom);
         if(this.cells&&!t.gone)this.cells.move(t);
         if(t.speed>this.fastest)this.fastest=t.speed;
         if(t.y>this.highest)this.highest=t.y;
@@ -916,7 +924,7 @@ const Sim=(()=>{
   /* How the game draws a lit TNT: white for 5 ticks, normal for 5, and it swells in the last 10. */
   const isWhite=f=>f>=0&&Math.trunc(f/5)%2===0;
   const swell=f=>{if(f>=10)return 1;let k=Math.min(1,Math.max(0,1-f/10));k*=k;k*=k;return 1+k*0.3};
-  return {light,tickTnt,World,Test,Random,BLOCKS,ID,SOLID,GROUNDS,isWhite,swell,LIMIT,CELLS};
+  return {light,tickTnt,settle,World,Test,Random,BLOCKS,ID,SOLID,GROUNDS,isWhite,swell,LIMIT,CELLS};
 })();
 
 /* ============================================================
@@ -1085,15 +1093,14 @@ const LITE={data:5023,version:7,most:3000};                 // Minecraft 26.3
 /* What the script does, tick by tick. Math, random numbers and "Wait until" are worked out by running it. */
 function payloadEvents(stacks,rules,seed){
   const {scripts,errs}=compileStacks(stacks),T=new Sim.Test(scripts,{...rules,seed,paths:false,events:true}),has=l=>l.some(b=>b.type==='until'||b.kids&&has(b.kids)),live=scripts.some(has),end=Date.now()+20000;
-  while(T.threads.some(h=>!h.over)&&T.time<100000&&Date.now()<end){if(live)T.tick();else{T.time++;T.script()}}
+  while(T.threads.some(h=>!h.over)&&T.time<100000&&Date.now()<end){T.start();if(live)T.work();else T.busy=false}
   return{events:T.events,errs,cut:T.threads.some(h=>!h.over)||T.tooBig||T.full};
 }
 /* The commands. main: everything that happens when the button is pressed. later: what happens some ticks after it. */
 function payloadCommands(events,top){
   const num=v=>String(+v.toFixed(6)),rel=(x,y,z)=>`~${num(x)} ~${num(y)} ~${num(z)}`,HERE='@e[type=marker,tag=tntsim_here,limit=1]',MANY='tag=tntsim_m',mid=v=>v-.5;
   const steps=[];let most=0;const names=events.some(e=>(e.k==='push'||e.k==='stop')&&e.nth>0);
-  /* TNT that stops after 1 tick is made as it is after that tick. So it is made one tick later, with one tick less fuse. */
-  const slot=e=>e.k==='tnt'&&e.halt&&e.fuse>1?e.t+1:e.t;
+  const slot=e=>e.t;
   const same=(a,b)=>a.k==='tnt'&&b.k==='tnt'&&['t','x','y','z','fuse','cx','cy','cz','mx','my','mz','power','grav','halt'].every(q=>a[q]===b[q])&&(!names||a.nth===b.nth);
   const groups=[];for(const e of events){const l=groups[groups.length-1];if(l&&same(l[0],e))l[1]++;else groups.push([e,1])}
   const add=(t,...c)=>{for(const q of c)steps.push([t,q])};
@@ -1117,12 +1124,14 @@ function payloadCommands(events,top){
       else['mx','my','mz'].forEach((q,i)=>{const v=Math.round(e[q]*1e6);if(!v)return;add(t,`execute as ${who} store result score @s tntsim run data get entity @s Motion[${i}] 1000000`,`scoreboard players ${v>0?'add':'remove'} ${who} tntsim ${Math.abs(v)}`,`execute as ${who} store result entity @s Motion[${i}] double 0.000001 run scoreboard players get @s tntsim`)});
       continue;
     }
-    const early=e.halt&&e.fuse>1,up=e.cy?0:Math.fround(.2),x=mid(e.x),y=e.y-top+(early?up-.04:0),z=mid(e.z),drift=!e.cx||!e.cz,own=e.mx||e.my||e.mz;
-    const tags=`Tags:["tntsim"${names?`,"tntsim_${e.nth}"`:''}]`,rest=(e.power===4?'':`,explosion_power:${num(e.power)}f`)+(e.grav===false?',NoGravity:1b':''),fuse=e.fuse-(early?1:0);
+    /* TNT that stops by itself is made where it stops: 0.02 blocks from the middle, or in the middle if there are walls around it. The 0.04 upwards is what gravity takes in its first tick,
+       so it stands still for that tick, but blasts can push it right away. */
+    const early=e.halt,up=e.cy?0:Math.fround(.2),x=mid(e.x),y=e.y-top+(early?e.dy:0),z=mid(e.z),drift=(!e.cx||!e.cz)&&!e.tight,own=e.mx||e.my||e.mz;
+    const tags=`Tags:["tntsim"${names?`,"tntsim_${e.nth}"`:''}]`,rest=(e.power===4?'':`,explosion_power:${num(e.power)}f`)+(e.grav===false?',NoGravity:1b':''),fuse=e.fuse,still=e.grav===false?0:.04;
     const nbt=(a,b,c)=>`{fuse:${fuse}s${a||b||c?`,Motion:[${num(a)}d,${num(b)}d,${num(c)}d]`:''}${rest},${tags}}`;
-    if(!drift)crowd(t,n,k=>`execute ${k>1?each(k):''}at ${HERE} run summon tnt ${rel(x,y,z)} ${early?nbt(0,0,0):nbt(e.mx,up+e.my,e.mz)}`);
+    if(!drift)crowd(t,n,k=>`execute ${k>1?each(k):''}at ${HERE} run summon tnt ${rel(x,y,z)} ${early?nbt(0,still,0):nbt(e.mx,up+e.my,e.mz)}`);
     else if(early&&!e.cx&&!e.cz)                             // every helper looks in its own random direction: 0.02 blocks that way
-      crowd(t,n,k=>`execute ${each(k)}at ${HERE} positioned ${rel(x,y,z)} rotated as @s run summon tnt ^ ^ ^0.02 ${nbt(0,0,0)}`,`execute as @e[type=marker,${MANY}] store result entity @s Rotation[0] float 0.01 run random value 0..35999`);
+      crowd(t,n,k=>`execute ${each(k)}at ${HERE} positioned ${rel(x,y,z)} rotated as @s run summon tnt ^ ^ ^0.02 ${nbt(0,still,0)}`,`execute as @e[type=marker,${MANY}] store result entity @s Rotation[0] float 0.01 run random value 0..35999`);
     else if(!early&&!own){                                   // normal TNT: let the game light a TNT block, so the drift is the game's own
       const b=[Math.floor(e.x),Math.floor(e.y),Math.floor(e.z)],at=`at ${HERE} positioned ${rel(b[0],b[1]-top,b[2])}`,off=[mid(e.x)-b[0],e.y-b[1],mid(e.z)-b[2]],now=`@e[type=tnt,tag=!tntsim,distance=..2]`;
       add(t,`execute ${at} run setblock ~ ~1 ~ redstone_block`);crowd(t,n,k=>`execute ${k>1?each(k):''}${at} run setblock ~ ~ ~ tnt`);add(t,`execute ${at} run setblock ~ ~1 ~ air`);
@@ -1130,7 +1139,7 @@ function payloadCommands(events,top){
       if(e.cx)add(t,`execute ${at} as ${now} run data modify entity @s Motion[0] set value 0d`);if(e.cz)add(t,`execute ${at} as ${now} run data modify entity @s Motion[2] set value 0d`);if(e.cy)add(t,`execute ${at} as ${now} run data modify entity @s Motion[1] set value 0d`);
       add(t,`execute ${at} as ${now} run data merge entity @s {fuse:${fuse}s${rest},${tags}}`);
     }else{                                                   // drift on one side only, or with its own motion: up to 16 directions
-      const d=Math.min(n,16);for(let q=0;q<d;q++){const a=(q+.5)/d*2*Math.PI,s=e.cx?0:-Math.sin(a)*.02,c=e.cz?0:-Math.cos(a)*.02,k=Math.floor(n/d)+(q<n%d?1:0);crowd(t,k,m=>`execute ${m>1?each(m):''}at ${HERE} run summon tnt ${rel(x+(early?s:0),y,z+(early?c:0))} ${early?nbt(0,0,0):nbt(s+e.mx,up+e.my,c+e.mz)}`)}
+      const d=Math.min(n,16);for(let q=0;q<d;q++){const a=(q+.5)/d*2*Math.PI,s=e.cx?0:-Math.sin(a)*.02,c=e.cz?0:-Math.cos(a)*.02,k=Math.floor(n/d)+(q<n%d?1:0);crowd(t,k,m=>`execute ${m>1?each(m):''}at ${HERE} run summon tnt ${rel(x+(early?s:0),y,z+(early?c:0))} ${early?nbt(0,still,0):nbt(s+e.mx,up+e.my,c+e.mz)}`)}
     }
   }
   if(!steps.length)return{main:[],later:[],ticks:0,first:1};
