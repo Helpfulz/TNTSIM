@@ -418,7 +418,7 @@ body.sizing,body.sizing *{cursor:inherit!important}
    The engine. It follows the rules of Minecraft Java 26.3 step by step:
    how TNT moves and bumps into blocks, how a blast pushes, how its rays
    break blocks, how TNT blocks light each other, and what slime, honey,
-   cobweb and soul sand do to it. Checked against the real game, tick by tick.
+   cobweb and soul sand do to it, and which of two things in the same tick goes first. Checked against the real game, tick by tick.
    No page code in here, so it can be tested on its own.
    ============================================================ */
 const Sim=(()=>{
@@ -772,8 +772,8 @@ const Sim=(()=>{
             yield* play(b.kids,{...env,[b.v]:q},T,mine);
           }
           break}
-        case 'wait': T.early=false;yield{at:T.time+b.ticks(env)};break;
-        case 'until': T.early=false;yield{until:b.what,seen:T.blasts.length};break;
+        case 'wait': T.early=false;yield T.schedule({at:T.time+b.ticks(env)},b.prio);break;
+        case 'until': T.early=false;yield T.schedule({until:b.what,seen:T.blasts.length});break;
         case 'freeze': T.freeze=true;break;
         case 'push':{
           if(T.dry)break;                             // the preview shows how TNT starts
@@ -810,6 +810,9 @@ const Sim=(()=>{
     drop(t){const a=this.map.get(t.cell),q=a.pop();if(q!==t){a[t.slot]=q;q.slot=t.slot}else if(!a.length)this.map.delete(t.cell)}
     move(t){if(cellOf(t.x,t.y,t.z)!==t.cell){this.drop(t);this.add(t)}}
   }
+  /* Tick priority. Waits that end in the same tick run like the game's scheduled ticks (ScheduledTick.INTRA_TICK_DRAIN_ORDER):
+     the lowest priority number first, from -3 to 3, and with the same priority the one that was scheduled first. */
+  const drainOrder=(a,b)=>a.wait.prio-b.wait.prio||a.wait.sub-b.wait.sub;
   const round=v=>Math.abs(v)<1e-12?0:v;            // cos(90°) is exactly 0, not almost 0
 
   /* pushes every TNT in a list away from a blast; w: null = look in the small cube, 0 = no blocks near */
@@ -835,8 +838,8 @@ const Sim=(()=>{
     constructor(scripts,{seed,world,breaks=true,loaded=0,halt=false,dry=false,exact=false,paths=true,events=false}={}){
       Object.assign(this,{dry,paths,breaks,halt,loaded,exact,rng:new Random(seed),time:0,next:0,busy:false,tnt:[],act:[],fresh:[],blasts:[],targets:[],steps:0,fastest:0,highest:-Infinity,broken:0,deepest:Infinity,lit:0,
         full:false,boxFull:false,tooBig:false,freeze:false,early:true,world:world instanceof World?world:new World(world)});
-      this.world.log=dry?null:[];this.world.rng=this.rng;this.events=events?[]:null;this.groups=0;      // events: a list of what the script does and when, for the Litematica file
-      this.threads=scripts.map(s=>{const mine={last:[]};return{g:play(s,{},this,mine),wait:null,over:false}});
+      this.world.log=dry?null:[];this.world.rng=this.rng;this.events=events?[]:null;this.groups=0;this.subTick=0;      // events: a list of what the script does and when, for the Litematica file
+      this.threads=scripts.map(s=>{const mine={last:[]};return{g:play(s,{},this,mine),wait:this.schedule({at:1}),over:false}});      // all scripts start in tick 1, the highest first
     }
     get live(){return this.act.length}
     add(o){
@@ -852,9 +855,15 @@ const Sim=(()=>{
       if(w.until==='land')return this.act.every(t=>t.ground);
       return this.act.length===0;
     }
+    /* every wait gets the next number, like subTickOrder in the game */
+    schedule(w,prio=0){w.prio=prio;w.sub=this.subTick++;return w}
     script(){
       this.steps=0;
-      for(const h of this.threads)while(!h.over){
+      /* like the game, first collect everything that is due, then run it: what is scheduled now can not run in this tick any more.
+         "Wait until" is not a block in the game. It is checked with normal priority. */
+      const due=this.threads.filter(h=>!h.over&&(h.wait.at===undefined||h.wait.at<=this.time));
+      if(!this.dry)due.sort(drainOrder);
+      for(const h of this.dry?this.threads:due)while(!h.over){
         if(h.wait){if(!this.ready(h.wait))break;h.wait=null}
         const r=h.g.next();
         if(r.done||this.tooBig)h.over=true;else h.wait=r.value;
@@ -991,6 +1000,9 @@ const FIELDS={
 for(const [k,a] of [['x1','X'],['z1','Z'],['x2','X'],['z2','Z']])FIELDS[k]={name:(k[1]==='1'?'From ':'To ')+a,int:true,down:true,min:-30000,max:30000,tip:'Block position'};
 for(const k of ['y1','y2'])FIELDS[k]={name:(k[1]==='1'?'From ':'To ')+'Y',int:true,down:true,min:-1000,max:10000,tip:'Block height. With the ground at 0, 0 is the first block above it and -1 is the grass'};
 
+/* ---- tick priority, with the numbers of the game's TickPriority ---- */
+const PRIORITY={xhigh:-3,vhigh:-2,high:-1,normal:0,low:1,vlow:2,xlow:3};
+
 /* ---- turning blocks into a test ---- */
 let dice=Math.random,bent=null;            // bent: numbers that math pushed past their limit, found while the preview is made
 /* makes a function that works out one number each time it is needed */
@@ -1017,7 +1029,7 @@ function program(list,scope,errs){
     const p=b.p,R=k=>reader(b,k,scope,errs),o={type:b.type,id:b.id};
     switch(b.type){
       case 'repeat': return{...o,n:R('times'),v:p.v,kids:program(b.kids,[...scope,p.v],errs)};
-      case 'wait': return{...o,ticks:R('ticks')};
+      case 'wait': return{...o,ticks:R('ticks'),prio:PRIORITY[p.prio]??0};
       case 'until': return{...o,what:p.what};
       case 'freeze': return o;
       case 'push': return{...o,who:p.who,mx:R('mx'),my:R('my'),mz:R('mz')};
@@ -1294,6 +1306,8 @@ const SIZE={small:.85,normal:1,large:1.2},zoomOf=()=>SIZE[opt.size]||1;      // 
 const PICKS={
   what:{name:'Wait until',list:{blast:'something explodes',land:'all TNT has landed',gone:'all TNT is gone'}},
   who:{name:'Which TNT',list:{all:'all TNT',last:'the last TNT'}},
+  /* who uses which priority: DiodeBlock, ComparatorBlock and DispenserBlock in the game. Nothing in the game uses 1, 2 or 3 */
+  prio:{name:'Tick priority',list:{xhigh:'-3 repeater into repeater',vhigh:'-2 repeater turns off',high:'-1 repeater turns on',normal:'0 normal, dispenser',low:'1 low',vlow:'2 very low',xlow:'3 lowest'}},
   v:{name:'Counter',list:{i:'i',j:'j',k:'k'}},
   act:{name:'Place or remove',list:{place:'Place',remove:'Remove'}},
   form:{name:'Shape',list:{solid:'solid',hollow:'hollow'}},
@@ -1332,7 +1346,8 @@ const KINDS={
   /* not on the shelf any more: TNT stops by itself now. Scripts that already have it still work */
   stop:{name:'Stop TNT',old:true,set:'TNT',look:'push',ico:ICO.stop,hint:'Sets the speed of TNT to 0. Use it after Wait 1 to pack a payload into one spot: then the rings fly out flat.',make:()=>({who:'all'}),
     body:()=>`<div class="row">${ICO.stop}Stop ${pick('who')}</div>`},
-  wait:{name:'Wait',set:'Timing',look:'time',ico:ICO.clock,hint:'Waits this many ticks. 20 ticks is 1 second.',make:()=>({ticks:'20'}),body:()=>`<div class="row">${ICO.clock}Wait ${num('ticks')} ticks</div>`},
+  wait:{name:'Wait',set:'Timing',look:'time',ico:ICO.clock,hint:'Waits this many ticks. 20 ticks is 1 second. When waits in different scripts end in the same tick, the lowest priority number goes first, like redstone in the game. With the same number, the wait that started first goes first.',make:()=>({ticks:'20',prio:'normal'}),
+    body:()=>`<div class="row">${ICO.clock}Wait ${num('ticks')} ticks</div><div class="row">Priority ${pick('prio')}</div>`},
   until:{name:'Wait until',set:'Timing',look:'time',ico:ICO.flag,hint:'Waits for something to happen: a blast, TNT landing, or all TNT being gone.',make:()=>({what:'blast'}),body:()=>`<div class="row">${ICO.flag}Wait until ${pick('what')}</div>`},
   repeat:{name:'Repeat',set:'Timing',look:'time',ico:ICO.loop,hint:'Runs the blocks inside again and again. Type i in any number inside it, like i*2: i is 1, then 2, then 3.',make:()=>({times:'10',v:'i'}),
     body:()=>`<div class="row head">${ICO.loop}Repeat ${num('times')} times, count ${pick('v')}</div><div class="mouth"></div><div class="foot"></div>`},
